@@ -119,6 +119,51 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 1.2.1 publication (2026-12-09)
+
+- Published [v1.2.1](https://github.com/brdweb/ma-tui/releases/tag/v1.2.1)
+  as stable/latest at `2026-12-09T16:17:09Z`, with six assets: native
+  archive, source archive, Arch package, Flatpak bundle, `BUILDINFO.json` and
+  `SHA256SUMS`. The maintainer authorized publication and the Omapak update.
+- The annotated tag resolves to `eccd5263b13e896e24ab012d1fc73f2b2c9f0af8`,
+  source tree `ae5b08920de8d62271f361bc7f16ef62394d3ed9`, `Cargo.lock` SHA-256
+  `01c99172e2360757afee5333bd6991dbb030258eb6c2224862adc8f0d0a4a50f`.
+  [Main CI run 48329923646](https://github.com/brdweb/ma-tui/actions/runs/48329923646)
+  passed `Rust quality gates` and `RustSec advisory audit` and built the
+  release artifact (`rustc 1.100.1 (20ddd0171 2026-11-25)`). Every final package
+  used that artifact through `MA_TUI_CI_BUILD`.
+- Final native executable SHA-256:
+  `6042a5074b94abb880f3155aec4ae76cde12dee6b4af4837f39837c6d843848b`; minimum
+  glibc `2.39`.
+- Arch staging ran on the host with the CI artifact. The disposable
+  `archlinux:base` container passed install, integrity, startup, PTY, HTTP
+  fixtures and uninstall (`ARCH PACKAGE VERIFIED`). The package SHA-256 is
+  `0f9f9f6be5f3ab6c1e346f7ff474f7288f7e705153cdcc2244228a610484ac50`.
+- The Flatpak (`packaging/flatpak/build.py` + `setsid -w python3
+  packaging/flatpak/verify.py`, runtime `org.freedesktop.Platform/x86_64/26.08`)
+  reached `FLATPAK VERIFIED` in the user installation (installed identity,
+  sandbox, keyring round trip, PTY, controller fixtures, silent default-output
+  audio). Bundle SHA-256:
+  `6468621292c6e2be13f05770e0dd236a4abb0a1f5b940defdbaaa14faeaa9daf`.
+- Hosted-asset verification downloaded all six assets from GitHub: every
+  `SHA256SUMS` entry passed, extracted native and Arch executables matched
+  `binary_sha256` and reported `ma-tui 1.2.1`, and `ma-tui-v1.2.1-source.tar.gz`
+  matched `Cargo.lock` with no `.git` or `.tools` entries.
+- Omapak: [outcrop-labs/omapak#317](https://github.com/outcrop-labs/omapak/pull/317)
+  pins `v1.2.1` and `eccd5263b13e896e24ab012d1fc73f2b2c9f0af8`, with
+  `cargo-sources.json` regenerated from the tag's lockfile (389 external
+  crates.io packages). A fresh offline build from only those vendored sources
+  (`rustc 1.99.1`, isolated `CARGO_HOME`) passed `cargo --offline fetch --locked`,
+  `cargo --offline build --release --locked`, `--version`, and
+  `--demo --snapshot`. Omapak's real Flatpak `static-build`
+  ([run 48350733460](https://github.com/outcrop-labs/omapak/actions/runs/48350733460))
+  passed, and `judge-report` recommended `accept`. The PR still awaits
+  Omapak maintainer merge, so the catalog update is not yet published.
+- Limits as in the release notes: silent default-output audio only; physical
+  audible desktop playback and hardware media keys were not separately
+  exercised; packages are unsigned and `BUILDINFO.json` is not a
+  reproducible-build attestation.
+
 ## 1.2.1 preparation (2026-12-09)
 
 1.2.1 stops `media_item_played` mid-playback scrobbler heartbeats
