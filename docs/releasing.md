@@ -124,8 +124,9 @@ regeneration and upstream build/report verification are mandatory release steps.
 1.2.1 stops `media_item_played` mid-playback scrobbler heartbeats
 (`is_playing: true`, `fully_played: false`) from triggering `Event::Playlog`
 reloads during active playback, and includes the locked dependency updates
-merged after 1.2.0 (`url` for RUSTSEC-2026-0592, `zbus` 6.5.0, `clap` 4.6.10,
-`anyhow` 1.0.105 and `uuid` 1.29.3).
+merged after 1.2.0 (`url` for RUSTSEC-2026-0592, `serde_json` 1.0.157 for
+RUSTSEC-2026-0649/0650/0659, `zbus` 6.5.0, `clap` 4.6.10, `anyhow` 1.0.105,
+`uuid` 1.29.3, `serde` 1.0.230 and `pin-project-lite` 0.2.19).
 
 ### Candidate evidence
 
