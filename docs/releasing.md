@@ -1,7 +1,7 @@
 # Releases
 
 Releases require explicit user authorization. The latest stable release is
-`v1.2.0`, targeting Music Assistant 2.10.9; the previous release is `v1.1.1`.
+`v1.2.1`, targeting Music Assistant 2.10.9; the previous release is `v1.2.0`.
 `v0.9.0` was the first as ma-tui. `v0.1.0-beta.2` was
 published as local-matui before the rename, and `v0.1.0-beta.1` under that same
 former name and withdrawn the same day; its tag and assets were deleted rather
@@ -118,6 +118,32 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 [PR #191](https://github.com/outcrop-labs/omapak/pull/191) then passed its real
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
+
+## 1.2.1 preparation (2026-12-09)
+
+1.2.1 stops `media_item_played` mid-playback scrobbler heartbeats
+(`is_playing: true`, `fully_played: false`) from triggering `Event::Playlog`
+reloads during active playback, and includes the locked dependency updates
+merged after 1.2.0 (`url` for RUSTSEC-2026-0592, `serde_json` 1.0.157 for
+RUSTSEC-2026-0649/0650/0659, `zbus` 6.5.0, `clap` 4.6.10, `anyhow` 1.0.105,
+`uuid` 1.29.3, `serde` 1.0.230 and `pin-project-lite` 0.2.19).
+
+### Candidate evidence
+
+- Built on Arch Linux with system Rust (`cargo fmt --check` and strict Clippy
+  passed). All ordinary Rust test targets passed (`312` passed, `14` ignored
+  hardware/keyring/preview tests), and `tests/packaging_build_input.py` passed
+  (`13` tests).
+- The optimized `ma-tui 1.2.1` binary passed all five native PTY fixtures
+  (`terminal_smoke.py`, `terminal_smoke.py sigterm`, `connected_smoke.py`,
+  `settings_smoke.py`, and `settings_smoke.py token`) detached from the
+  parent controlling tty (`setsid -w`).
+- Pre-release Flatpak testing of the event fix against the user's Music
+  Assistant 2.10.15 + PinePods stack confirmed improved responsiveness while
+  browsing **Unplayed podcasts** during playback.
+- RustSec `cargo audit` and final release artifact packaging (`stage.py`,
+  disposable Arch container, Flatpak verifier, and `release.py`) wait on the
+  main-branch CI run (`MA_TUI_CI_BUILD`) after merging.
 
 ## 1.2.0 publication (2026-11-13)
 
