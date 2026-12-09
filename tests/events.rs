@@ -76,6 +76,24 @@ fn only_events_this_application_acts_on_are_translated() {
 }
 
 #[test]
+fn mid_playback_heartbeats_do_not_trigger_playlog_refreshes() {
+    let event = |data| json!({"event": "media_item_played", "object_id": "ep1", "data": data});
+    assert_eq!(
+        translate(&event(json!({"is_playing": true, "fully_played": false}))),
+        None
+    );
+    assert_eq!(
+        translate(&event(json!({"is_playing": true, "fully_played": true}))),
+        Some(Event::Playlog)
+    );
+    assert_eq!(
+        translate(&event(json!({"is_playing": false, "fully_played": false}))),
+        Some(Event::Playlog)
+    );
+    assert_eq!(translate(&event(json!({}))), Some(Event::Playlog));
+}
+
+#[test]
 fn media_item_events_forward_full_items_and_ignore_empty_object_ids() {
     let item = json!({
         "item_id":"42",

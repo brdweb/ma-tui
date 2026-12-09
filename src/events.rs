@@ -10,10 +10,12 @@
 //!
 //! Event names and `object_id`s route updates. `queue_time_updated` carries
 //! elapsed seconds (`player_queues/controller.py` signals
-//! `data=queue.elapsed_time`), while media-item events carry a full library
-//! item for the interface to apply directly. Everything else is treated as
-//! "this went stale", and the existing HTTP reads remain the single place that
-//! parses a player or a queue. Peer input never reaches an error message.
+//! `data=queue.elapsed_time`), media-item events carry a full library item for
+//! the interface to apply directly, and `media_item_played` skips live
+//! `is_playing` heartbeats before playback settles or finishes. Everything else
+//! is treated as "this went stale", and the existing HTTP reads remain the
+//! single place that parses a player or a queue. Peer input never reaches an
+//! error message.
 
 use anyhow::{anyhow, bail, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -189,7 +191,17 @@ pub fn translate(value: &serde_json::Value) -> Option<Event> {
             let seconds = value.get("data")?.as_f64().filter(|s| s.is_finite())?;
             Some(Event::Elapsed(object()?, seconds.max(0.0)))
         }
-        "playlog_updated" | "media_item_played" => Some(Event::Playlog),
+        "playlog_updated" => Some(Event::Playlog),
+        // Music Assistant emits `media_item_played` every ~30s while playing
+        // (`is_playing: true`) for scrobblers without updating the playlog.
+        // Refresh progress listings only when playback settles or finishes.
+        "media_item_played" => {
+            let data = value.get("data");
+            let live_tick = data.and_then(|d| d.get("is_playing"))
+                == Some(&serde_json::Value::Bool(true))
+                && data.and_then(|d| d.get("fully_played")) != Some(&serde_json::Value::Bool(true));
+            (!live_tick).then_some(Event::Playlog)
+        }
         "media_item_updated" | "media_item_added" => {
             let item = value.get("data").filter(|item| item.is_object())?.clone();
             Some(Event::MediaItem {
