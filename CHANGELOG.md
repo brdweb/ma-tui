@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.1 — 2026-12-09
+
+### Podcasts and event stream
+
+- Ignore mid-playback `media_item_played` progress heartbeats (`is_playing: true`,
+  `fully_played: false`) emitted every ~30 seconds for scrobblers without a
+  playlog update, stopping progress-tracking views such as **Unplayed
+  podcasts** from reloading twice a minute during active playback. Settled
+  (`is_playing: false`), finished (`fully_played: true`), and `playlog_updated`
+  events still trigger refreshes immediately.
+
+### Dependencies
+
+- Security updates for `url` (RUSTSEC-2026-0592) and `serde_json` 1.0.157
+  (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), and updates to
+  `zbus` 6.5.0, `clap` 4.6.10, `anyhow` 1.0.105, `uuid` 1.29.3, `serde` 1.0.230
+  and `pin-project-lite` 0.2.19.
+
 ## 1.2.0 — 2026-11-13
 
 ### Podcasts and audiobooks
