@@ -5,10 +5,12 @@
 //! controllers/webserver/sendspin_proxy.py (`auth` then `auth_ok`).
 //!
 //! App-owned handoffs are bounded and never wait for the output thread. The
-//! pinned Sendspin 0.3.8 router itself uses unbounded receivers, and SyncedPlayer
+//! pinned Sendspin 0.4.0 router itself uses unbounded receivers, and SyncedPlayer
 //! takes internal queue locks in its callback: this is not a hard-real-time or
-//! globally lock-free guarantee. Its split receivers also lack stream sequence
-//! IDs, so boundary handling deliberately discards queued audio for safety.
+//! globally lock-free guarantee. Its player session delivers starts, audio,
+//! clears and ends in one order, and skips audio a clear or end has superseded.
+//! No output is installed in that session: the audio worker below owns decoding,
+//! the device and its recovery, so state is confirmed only once it has applied.
 //! Do not enable upstream Sendspin payload logging when installing a logger;
 //! all errors/status emitted by this module are intentionally sanitized.
 use anyhow::{bail, Result};
@@ -172,9 +174,9 @@ pub(crate) async fn authenticate(
     .map_err(|_| anyhow::anyhow!("Audio proxy authentication timed out"))?
 }
 
-use sendspin::audio::AudioBuffer;
+use sendspin::audio::{AppliedControls, AudioBuffer, OutputError, PlayerEvent, PlayerSession};
 use sendspin::protocol::messages::{
-    ClientState, Message, PlayerCommandType, PlayerState, PlayerStateCommand, PlayerV1Support,
+    ClientState, Message, PlayerState, PlayerStateCommand, PlayerV1Support,
 };
 use sendspin::ProtocolClientBuilder;
 use std::sync::{
@@ -227,7 +229,7 @@ impl Drop for AudioHandle {
     }
 }
 pub(crate) type SharedClock = Arc<parking_lot::Mutex<sendspin::sync::ClockSync>>;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Gain {
     pub volume: u8,
     pub muted: bool,
@@ -242,6 +244,15 @@ impl Gain {
             required_lead_time_ms: Some(500),
             min_buffer_ms: Some(500),
             supported_commands: Some(vec![PlayerStateCommand::SetStaticDelay]),
+        }
+    }
+}
+impl From<&AppliedControls> for Gain {
+    fn from(controls: &AppliedControls) -> Self {
+        Self {
+            volume: controls.volume,
+            muted: controls.muted,
+            delay: controls.static_delay_ms,
         }
     }
 }
@@ -298,6 +309,9 @@ enum Feedback {
 // separately reserving encoded bytes so slot count cannot become unbounded RAM.
 const MAX_WORK_ITEMS: usize = 1024;
 const MAX_ENCODED_WORK_BYTES: usize = 2 * 1024 * 1024;
+// The session loop must keep draining its receiver, so one stalled send cannot
+// be allowed to hold it: the unread audio behind it is not bounded by us.
+const STATE_SEND_TIMEOUT: Duration = Duration::from_secs(5);
 fn status(tx: &watch::Sender<AudioStatus>, state: &str, detail: &str) {
     tx.send_replace(AudioStatus {
         state: state.into(),
@@ -890,26 +904,34 @@ async fn session(
             supported_commands: vec!["volume".into(), "mute".into()],
         })
         .initial_player_state(gain.state())
+        // The library would confirm a command when it arrives. This player
+        // confirms it when the audio worker has applied it.
+        .automatic_player_state(false)
         .build();
     let client = tokio::time::timeout(Duration::from_secs(10), builder.accept(socket))
         .await
         .map_err(|_| anyhow::anyhow!("Sendspin handshake timed out"))?
         .map_err(|_| anyhow::anyhow!("Sendspin handshake failed"))?;
-    let mut connection = client.split();
-    // These roles were not requested. Closing their library receivers prevents
-    // an unsolicited artwork/visualizer stream accumulating unread payloads.
-    connection.artwork.close();
-    connection.visualizer.close();
-    while connection.artwork.try_recv().is_ok() {}
-    while connection.visualizer.try_recv().is_ok() {}
+    let connection = client.split();
+    // These roles were not requested. Dropping their receivers prevents an
+    // unsolicited artwork/visualizer stream accumulating unread payloads, and
+    // everything this player needs arrives through its own session.
+    drop(connection.artwork);
+    drop(connection.visualizer);
+    drop(connection.messages);
+    let sender = connection.sender;
+    let clock = connection.clock_sync;
+    // Aborts the connection's background tasks when dropped.
+    let _guard = connection.guard;
+    let mut player: PlayerSession = connection.player.attach_empty();
+    let mut controls = player.controls();
+    // A command can be applied between the handshake and this subscription.
+    if Gain::from(&*controls.borrow()) != *gain {
+        controls.mark_changed();
+    }
     session_status(state, "connected", "Authenticated audio player connected");
     let mut stream_config: Option<StreamPlayerConfig> = None;
     loop {
-        // Sendspin 0.3.8 exposes unbounded internal receivers. Drain promptly,
-        // cap observed backlog and never await the bounded audio worker queue.
-        if connection.audio.len() > MAX_WORK_ITEMS || connection.messages.len() > 64 {
-            bail!("Audio receive queue overflow");
-        }
         let generation = epoch.load(Ordering::Acquire);
         let send = |event| {
             work.try_send((epoch.load(Ordering::Acquire), event))
@@ -945,43 +967,58 @@ async fn session(
             Ok(())
         };
         tokio::select! {
-                biased;
-                event=feedback.recv()=>match event {
-                    Some((g,Feedback::Gain(next))) if g==generation => {
-                        connection.sender.send_message(Message::ClientState(ClientState {state:None,player:Some(next.state())})).await.map_err(|_|anyhow::anyhow!("Audio state confirmation failed"))?;
+            biased;
+            event = feedback.recv() => match event {
+                Some((g, Feedback::Gain(next))) if g == generation => {
+                    let update = Message::ClientState(ClientState {
+                        state: None,
+                        player: Some(next.state()),
+                    });
+                    tokio::time::timeout(STATE_SEND_TIMEOUT, sender.send_message(update))
+                        .await
+                        .map_err(|_| anyhow::anyhow!("Audio state confirmation timed out"))?
+                        .map_err(|_| anyhow::anyhow!("Audio state confirmation failed"))?;
+                }
+                Some((_, Feedback::Failed)) | None => bail!("Audio output failed"),
+                _ => {}
+            },
+            changed = controls.changed() => {
+                if changed.is_err() {
+                    bail!("Audio proxy disconnected");
+                }
+                // The library has already limited volume and delay to their ranges.
+                *gain = Gain::from(&*controls.borrow_and_update());
+                send(Work::Gain(*gain))?;
+            }
+            event = player.recv() => match event {
+                None => bail!("Audio proxy disconnected"),
+                Some(PlayerEvent::Start(next)) => {
+                    epoch.fetch_add(1, Ordering::AcqRel);
+                    session_status(state, "buffering", "Awaiting audio from stream");
+                    stream_config = Some(next.clone());
+                    send(Work::Begin(next, clock.clone(), *gain, true))?;
+                }
+                // Never committed: the audio worker decodes and plays it.
+                Some(PlayerEvent::Audio(audio)) => send_audio(audio.chunk().clone())?,
+                Some(PlayerEvent::Clear) => {
+                    epoch.fetch_add(1, Ordering::AcqRel);
+                    if let Some(config) = &stream_config {
+                        session_status(state, "buffering", "Awaiting audio from stream");
+                        send(Work::Begin(config.clone(), clock.clone(), *gain, false))?;
+                    } else {
+                        session_status(state, "connected", "Authenticated audio player connected");
+                        send(Work::End)?;
                     }
-                    Some((_,Feedback::Failed))|None=>bail!("Audio output failed"),
-                    _=>{}
-                },
-                message=connection.messages.recv()=>match message {
-                    None=>bail!("Audio proxy disconnected"),
-                    Some(Message::StreamStart(start))=>if let Some(player)=start.player {
-                        // Split protocol receivers do not carry ordering metadata.
-                        // Discard queued chunks at a stream boundary rather than
-                        // accidentally decode old-format bytes under the new format.
-                        while connection.audio.try_recv().is_ok() {}
-                        epoch.fetch_add(1,Ordering::AcqRel);
-                        session_status(state,"buffering","Awaiting audio from stream");
-                        stream_config=Some(player.clone());
-                        send(Work::Begin(player,connection.clock_sync.clone(),*gain,true))?;
-                    },
-                    Some(Message::StreamClear(clear))=>if clear.roles.as_ref().is_none_or(|roles|roles.iter().any(|r|r=="player")) {while connection.audio.try_recv().is_ok(){} epoch.fetch_add(1,Ordering::AcqRel);
-                        session_status(state,if stream_config.is_some() {"buffering"} else {"connected"},if stream_config.is_some() {"Awaiting audio from stream"} else {"Authenticated audio player connected"});
-                        if let Some(config)=&stream_config {send(Work::Begin(config.clone(),connection.clock_sync.clone(),*gain,false))?;} else {send(Work::End)?;}},
-                    Some(Message::StreamEnd(end))=>if end.roles.as_ref().is_none_or(|roles|roles.iter().any(|r|r=="player")) {while connection.audio.try_recv().is_ok(){} epoch.fetch_add(1,Ordering::AcqRel); stream_config=None; session_status(state,"connected","Authenticated audio player connected"); send(Work::End)?;},
-                    Some(Message::ServerCommand(command))=>if let Some(command)=command.player {
-                        let mut next=*gain;
-                        match command.command {
-                            PlayerCommandType::Volume=>if let Some(volume)=command.volume {if volume>100 {bail!("Invalid audio volume command");}next.volume=volume;},
-                            PlayerCommandType::Mute=>if let Some(muted)=command.mute {next.muted=muted;},
-                            PlayerCommandType::SetStaticDelay=>if let Some(delay)=command.static_delay_ms {if delay>5000 {bail!("Invalid audio delay command");}next.delay=delay;},
-                            _=>continue,
-                        }
-                        *gain=next; send(Work::Gain(next))?;
-                    },
-                    _=>{}
-                },
-                chunk=connection.audio.recv()=>match chunk {Some(c)=>send_audio(c)?,None=>bail!("Audio proxy disconnected")},
+                }
+                Some(PlayerEvent::End) => {
+                    epoch.fetch_add(1, Ordering::AcqRel);
+                    stream_config = None;
+                    session_status(state, "connected", "Authenticated audio player connected");
+                    send(Work::End)?;
+                }
+                // No output is installed in the session, so none can be lost.
+                Some(PlayerEvent::OutputLost(_)) => {}
+            },
         }
     }
 }
@@ -1148,6 +1185,34 @@ impl QueueBudget {
     }
 }
 
+/// Queue one buffer. The library refuses buffers for as long as it retains a
+/// stream error, including reports the health policy treats as recoverable, so
+/// a retained error is moved to `pending` for that policy and does not cost the
+/// audio that arrives meanwhile.
+fn commit_buffer(
+    buffer: AudioBuffer,
+    pending: &mut Option<String>,
+    take_error: impl Fn() -> Option<String>,
+    commit: impl Fn(AudioBuffer) -> std::result::Result<(), OutputError>,
+) -> bool {
+    // The samples are shared, not copied.
+    let retry = AudioBuffer {
+        timestamp: buffer.timestamp,
+        samples: buffer.samples.clone(),
+        format: buffer.format.clone(),
+    };
+    match commit(buffer) {
+        Ok(()) => true,
+        Err(OutputError::Failed(_)) => {
+            if let Some(error) = take_error() {
+                pending.get_or_insert(error);
+            }
+            commit(retry).is_ok()
+        }
+        Err(_) => false,
+    }
+}
+
 struct DeviceOutput {
     device: cpal::Device,
     // Decoded samples are copied here for the visualizer, tagged with the
@@ -1167,6 +1232,8 @@ struct DeviceOutput {
     health: Option<HealthMonitor>,
     stream_format: Option<(u32, u8)>,
     driver_failure: Option<String>,
+    // A stream error taken from the library while queueing, not yet judged.
+    pending_error: Option<String>,
 }
 impl DeviceOutput {
     fn new(
@@ -1185,7 +1252,7 @@ impl DeviceOutput {
                 .default_output_device()
                 .ok_or_else(|| anyhow::anyhow!("No default audio output device"))?
         };
-        // 0.3.8 builds using the default output sample type, overriding only
+        // Sendspin builds using the default output sample type, overriding only
         // channels and rate. Advertise ranges supporting exactly that type.
         let sample_type = device
             .default_output_config()
@@ -1232,6 +1299,7 @@ impl DeviceOutput {
             health: None,
             stream_format: None,
             driver_failure: None,
+            pending_error: None,
         })
     }
 }
@@ -1320,8 +1388,13 @@ impl Output for DeviceOutput {
                 emitted,
             );
         }
-        player.enqueue(buffer);
-        true
+        let control = player.control();
+        commit_buffer(
+            buffer,
+            &mut self.pending_error,
+            || player.take_error(),
+            |buffer| control.commit(buffer),
+        )
     }
     fn clear(&mut self) {
         if let Some(player) = self.player.take() {
@@ -1331,6 +1404,7 @@ impl Output for DeviceOutput {
         self.clock = None;
         self.health = None;
         self.stream_format = None;
+        self.pending_error = None;
         self.queued = QueueBudget::default();
         if let Some(spectrum) = &self.spectrum {
             spectrum.clear();
@@ -1382,12 +1456,14 @@ impl Output for DeviceOutput {
     }
     fn poll_failure(&mut self) -> Option<(bool, String)> {
         if let (Some(player), Some(health)) = (&self.player, &mut self.health) {
-            // Consume the library's error slot exactly once. CPAL's ALSA backend
-            // prepares after XRUN, and the Pulse ALSA adapter can briefly lack
-            // timing information. Only the narrowly matched reports get a
-            // grace period, with new callbacks proving recovery completed.
-            // Other errors still require rebuilding the worker.
-            let error = player.take_error();
+            // Consume the library's error slot exactly once. The Pulse ALSA
+            // adapter can briefly lack timing information. Only the narrowly
+            // matched reports get a grace period, with new callbacks proving
+            // recovery completed. Other errors still require rebuilding the
+            // worker. Sendspin 0.4.0 keeps XRUNs to itself: CPAL's ALSA backend
+            // prepares after one, and the callback watchdog covers a stream
+            // that does not come back.
+            let error = self.pending_error.take().or_else(|| player.take_error());
             let callbacks = self.callbacks.snapshot();
             if let Some((rate, _)) = self.stream_format {
                 // CPAL may service the whole two-period ALSA ring in one
@@ -1416,10 +1492,15 @@ impl Output for DeviceOutput {
         let buffer = self
             .buffer_frames
             .map_or_else(|| "default".to_owned(), |n| n.to_string());
+        // The pinned library does not report XRUNs, so a count of zero would
+        // claim something this client cannot see.
+        let xruns = match health.observed_xruns() {
+            0 => String::new(),
+            observed => format!(" · XRUN {}/{observed} recovered", health.recovered_xruns()),
+        };
         Some(format!(
-            "{} · {rate} Hz/{channels} ch · buffer {buffer} · callbacks {}–{} frames · max gap {:.1} ms · XRUN {}/{} recovered · timing {}/{} recovered{}",
+            "{} · {rate} Hz/{channels} ch · buffer {buffer} · callbacks {}–{} frames · max gap {:.1} ms{xruns} · timing {}/{} recovered{}",
             self.backend, callbacks.min_frames, callbacks.max_frames, callbacks.max_gap.as_secs_f64() * 1000.0,
-            health.recovered_xruns(), health.observed_xruns(),
             health.recovered_timing_errors(), health.observed_timing_errors(),
             if health.is_recovering() { " · recovering" } else { "" },
         ))
@@ -1483,6 +1564,60 @@ mod stream_error_detail_tests {
 mod device_output_tests {
     use super::*;
 
+    fn buffer() -> AudioBuffer {
+        AudioBuffer {
+            timestamp: 0,
+            samples: vec![0; 4].into(),
+            format: AudioFormat {
+                codec: Codec::Pcm,
+                sample_rate: 48000,
+                channels: 2,
+                bit_depth: 16,
+                codec_header: None,
+            },
+        }
+    }
+
+    #[test]
+    fn a_retained_stream_error_reaches_the_health_policy_without_losing_the_buffer() {
+        use std::cell::{Cell, RefCell};
+        // The library's error slot: a buffer is refused while it is occupied.
+        let slot = RefCell::new(Some("transient".to_string()));
+        let queued = Cell::new(0);
+        let commit = |_: AudioBuffer| match slot.borrow().as_ref() {
+            Some(error) => Err(OutputError::Failed(error.clone())),
+            None => {
+                queued.set(queued.get() + 1);
+                Ok(())
+            }
+        };
+        let mut pending = None;
+        assert!(commit_buffer(
+            buffer(),
+            &mut pending,
+            || slot.borrow_mut().take(),
+            commit
+        ));
+        assert_eq!(queued.get(), 1);
+        assert_eq!(pending.as_deref(), Some("transient"));
+        // An error that is still waiting to be judged is not replaced.
+        *slot.borrow_mut() = Some("later".into());
+        assert!(commit_buffer(
+            buffer(),
+            &mut pending,
+            || slot.borrow_mut().take(),
+            commit
+        ));
+        assert_eq!(pending.as_deref(), Some("transient"));
+        // A refusal that is not a stream error is not retried.
+        assert!(!commit_buffer(
+            buffer(),
+            &mut None,
+            || panic!("no stream error to take"),
+            |_| Err(OutputError::Closed)
+        ));
+    }
+
     #[test]
     #[ignore = "requires Linux ALSA null output; run explicitly"]
     fn silent_callbacks_report_progress_and_requested_buffer_without_false_recovery() {
@@ -1529,7 +1664,8 @@ mod device_output_tests {
             }
             let detail = output.diagnostics().unwrap();
             assert!(detail.contains("48000 Hz/2 ch"), "{detail}");
-            assert!(detail.contains("XRUN 0/0 recovered"), "{detail}");
+            assert!(detail.contains("timing 0/0 recovered"), "{detail}");
+            assert!(!detail.contains("XRUN"), "{detail}");
             assert!(
                 detail.contains(if requested.is_some() {
                     "buffer 1024"

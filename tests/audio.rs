@@ -1278,6 +1278,68 @@ async fn ready_requires_accepted_audio_and_resets_on_clear_and_end() {
     fixture.await.unwrap();
 }
 
+/// Starts, audio and boundaries sent back to back are applied in the order the
+/// server sent them: all of the new stream's audio plays, none of the old one's.
+#[tokio::test]
+async fn unspaced_stream_boundaries_keep_new_audio_and_drop_old() {
+    use tokio_tungstenite::tungstenite::Message as Ws;
+    let (base, commands, fixture) = stream_fixture().await;
+    let events = FixtureEvents::default();
+    let output = events.clone();
+    let handle =
+        audio::start_with_output(config(base), move || Ok(FixtureOutput(output.clone()))).unwrap();
+    let mut status = handle.status.clone();
+    wait_fixture_state(&mut status, "connected").await;
+
+    let mut new_audio = vec![4];
+    new_audio.extend_from_slice(&0_i64.to_be_bytes());
+    new_audio.extend_from_slice(&[0; 8]);
+    for message in [
+        Ws::text(PCM_START),
+        fixture_frame(),
+        Ws::text(r#"{"type":"stream/clear","payload":{"roles":["player"]}}"#),
+        fixture_frame(),
+        Ws::text(PCM_START),
+        Ws::Binary(new_audio.clone().into()),
+        Ws::Binary(new_audio.into()),
+    ] {
+        commands.send(message).unwrap();
+    }
+    wait_fixture_event(&events, "samples:4", 2).await;
+    let log = events.lock().clone();
+    let last_begin = log.iter().rposition(|e| e.starts_with("begin:")).unwrap();
+    assert_eq!(log[last_begin + 1..], ["samples:4", "samples:4"]);
+
+    handle.shutdown().await;
+    drop(commands);
+    fixture.await.unwrap();
+}
+
+/// A command outside its range is limited, not a reason to drop the session.
+#[tokio::test]
+async fn out_of_range_player_commands_are_limited_without_ending_the_session() {
+    use tokio_tungstenite::tungstenite::Message as Ws;
+    let (base, commands, fixture) = stream_fixture().await;
+    let events = FixtureEvents::default();
+    let output = events.clone();
+    let handle =
+        audio::start_with_output(config(base), move || Ok(FixtureOutput(output.clone()))).unwrap();
+    let mut status = handle.status.clone();
+    wait_fixture_state(&mut status, "connected").await;
+    for command in [
+        r#"{"type":"server/command","payload":{"player":{"command":"volume","volume":150}}}"#,
+        r#"{"type":"server/command","payload":{"player":{"command":"set_static_delay","static_delay_ms":9000}}}"#,
+    ] {
+        commands.send(Ws::text(command)).unwrap();
+    }
+    wait_fixture_event(&events, "gain:100:true:5000", 1).await;
+    assert_eq!(status.borrow().state, "connected");
+
+    handle.shutdown().await;
+    drop(commands);
+    fixture.await.unwrap();
+}
+
 #[tokio::test]
 async fn cached_stream_burst_waits_for_output_open_without_reconnecting() {
     use std::sync::atomic::{AtomicBool, Ordering};

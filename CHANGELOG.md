@@ -7,6 +7,20 @@
 - Recognise MA-TUI's own speaker on Music Assistant 2.11. Stable 2.11 gives
   every player an id of its own and names the Sendspin client separately, so
   the speaker was neither selected at startup nor treated as local.
+- Move the embedded Sendspin client from 0.3.8 to 0.4.0, which corrects drift
+  more gently and follows the current clock filter. Stream events now arrive in
+  one order. Volume, mute and delay are still confirmed to the server only once
+  the local output has applied them.
+- Buffer underruns no longer appear in the local audio diagnostics or rebuild
+  the output after three in ten seconds. The audio backend recovers from them
+  itself, and 0.4.0 does not report them. An output that stops asking for audio is still rebuilt.
+
+### Music Assistant compatibility
+
+- Target stable Music Assistant 2.11.1. 2.10.x keeps working as before. Local
+  playback was checked against disposable 2.11.1 and 2.10.16 servers with
+  silent output, not on a sound card. 2.11 accepts this client through its
+  **Allow older Sendspin devices and apps** setting, which is on by default.
 
 ## 1.2.1 — 2026-12-09
 

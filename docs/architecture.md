@@ -2,9 +2,9 @@
 
 ## Accepted scope
 
-Rust + Ratatui Linux TUI; Music Assistant 2.10.9 is the current integration
-target. Local playback is included from the first implementation, not a later
-phase. Embed `sendspin = "=0.3.8"`; do not introduce a companion player process.
+Rust + Ratatui Linux TUI; Music Assistant 2.11.1 is the current integration
+target, and 2.10.x keeps working. Local playback is included from the first implementation, not a later
+phase. Embed `sendspin = "=0.4.0"`; do not introduce a companion player process.
 Commit Cargo.lock when changes are reviewed. MA-TUI is MIT licensed; third-party
 dependencies retain their own licenses. Release gates are in `docs/releasing.md`.
 
@@ -24,10 +24,13 @@ local audio registers an endpoint but does not issue a play command; MA may send
 audio to that endpoint independently, including when a prior queue resumes.
 No automatic fallback from missing explicit headphones/DAC to system speakers.
 
-The pinned CPAL ALSA backend prepares its output after reporting an XRUN. An
-isolated exact XRUN diagnostic therefore keeps the stream connected while
-MA-TUI waits for a subsequent callback. The exact pinned ALSA
-`snd_pcm_avail_delay` EIO diagnostic also gets a bounded grace period: the
+The pinned CPAL ALSA backend prepares its output after reporting an XRUN.
+Sendspin 0.4.0 logs an XRUN without reporting it to the application, so the
+stream stays connected, and neither a count of XRUNs nor the rebuild after three
+of them within ten seconds applies any more. The policy below still handles an
+XRUN report should a later library pass one on. A stream that does not come back
+is caught by the callback watchdog. The exact pinned ALSA
+`snd_pcm_avail_delay` EIO diagnostic gets a bounded grace period: the
 Pulse ALSA adapter can report it while timing information is unavailable. Each
 new report refreshes the callback baseline, never the first-error deadline;
 only a later poll without a new error and with an advanced callback count proves
@@ -37,9 +40,8 @@ observed XRUNs within ten seconds, absent startup callbacks, or callbacks that
 stop advancing escalate to output recovery. The watchdog allows one second
 between callbacks and twice that for startup, extending those bounds for large
 requested or observed callback periods. Atomic callback telemetry also reports
-the backend, format, frame bounds, largest gap and observed/recovered XRUN and
-timing-error episode counts in the
-ready status. It measures output callback progress, not acoustic output.
+the backend, format, frame bounds, largest gap and observed/recovered
+timing-error episode counts in the ready status. It measures output callback progress, not acoustic output.
 
 Local device-stream failures that require rebuilding end the current transport
 and worker, then retry up to three times after 250 ms, 500 ms and one second.
@@ -53,10 +55,10 @@ whose worker cannot finish within two seconds is not reopened concurrently.
 
 ## Versioned integration references
 
-- MA HTTP handler: https://github.com/music-assistant/server/tree/2.10.9/music_assistant/controllers/webserver
-- MA Sendspin authentication: https://github.com/music-assistant/server/blob/2.10.9/music_assistant/controllers/webserver/sendspin_proxy.py
-- Sendspin 0.3.8: https://github.com/Sendspin/sendspin-rs/tree/v0.3.8
-- Audio output: https://github.com/Sendspin/sendspin-rs/blob/v0.3.8/src/audio/synced_player.rs
+- MA HTTP handler: https://github.com/music-assistant/server/tree/2.11.1/music_assistant/controllers/webserver
+- MA Sendspin authentication: https://github.com/music-assistant/server/blob/2.11.1/music_assistant/controllers/webserver/sendspin_proxy.py
+- Sendspin 0.4.0: https://github.com/Sendspin/sendspin-rs/tree/v0.4.0
+- Audio output: https://github.com/Sendspin/sendspin-rs/blob/v0.4.0/src/audio/synced_player.rs
 - Desktop integration reference (not a dependency): https://github.com/music-assistant/desktop-app/blob/main/src-tauri/src/sendspin/mod.rs
 
 MA proxy authentication is separate from the ordinary Sendspin handshake: send
@@ -81,6 +83,48 @@ needed. Commands and queues use the player's id, never the endpoint's.
 
 Source: `PlayerProtocolInfo` in `music-assistant-models` 1.1.264, and the
 `players/all` payload of a disposable 2.11.1 server.
+
+### Stable target review (2026-12-22)
+
+MA-TUI targets stable Music Assistant 2.11.1 (API schema 133, as on 2.11.0),
+released 2026-12-18. It pins `aiosendspin[server]` 14.0.0. 2.10.16 (schema 65)
+is the last 2.10 release checked, and unknown or older schemas keep the 2.10.x
+behaviour.
+
+The Rust Sendspin pin moves to 0.4.0, the newest stable release. Its wire
+messages are identical to 0.3.8's; what changed is how a client receives them.
+MA-TUI takes the ordered player session with no output installed and keeps its
+own decoder checks, output worker, buffer accounting and device recovery:
+
+- Automatic state reports are off. Volume, mute and static delay are confirmed
+  to the server only after the audio worker has applied them.
+- That confirmation is the only wait in the session loop. It is limited to five
+  seconds, because the library's receiver behind it is not bounded.
+- The library limits an out-of-range volume or delay to its range. 0.3.8 passed
+  it through and MA-TUI ended the session.
+- `PlaybackControl::commit` refuses audio for as long as a stream error is
+  retained. The error is taken out and handed to the health policy, and the
+  buffer is queued again, so a report that policy tolerates costs no audio.
+
+2.11.1 logs that this client is not yet compliant with its Sendspin 1.0
+protocol: it connects unencrypted, and uses the older `state`,
+`static_delay_ms` and `supported_commands` forms. The server accepts it while
+**Allow older Sendspin devices and apps** is on. That is the default, and the
+setting's description says it will be removed in a future release. 0.4.0 has no
+newer form to switch to.
+
+Live check, 0.4.0 and 0.3.8 side by side, against disposable 2.11.1 and 2.10.16
+containers with synthetic tones. Output went to ALSA's null sink through a
+persistent reader paced like a sound card, with a 1024-frame buffer; it logged
+only level and pitch. Both clients passed on both servers: authenticated
+registration, stream start, seek, pause and resume with the position kept,
+volume and mute, a manual track change, a natural track change, 20 seconds at a
+steady level and pitch, and reconnect after the relayed sockets were dropped.
+After a reconnect both clients can stay silent for several seconds. Audio came
+back by itself on 2.11.1; on 2.10.16 the harness sent play after eight seconds,
+so whether it would have is not known. With the default buffer the null sink asks for
+one frame at a time and the monitored level wavers; that is the sink, not a
+sound card. Null output does not prove audible playback.
 
 ### Stable target review (2026-11-12)
 
@@ -213,10 +257,12 @@ Verified against local WebSocket fixtures only. Fixture success does not
 establish live compatibility; the handshake, event names and payload shapes need
 confirming against an actual 2.10.2 server with explicit authorization.
 
-Sendspin 0.3.8's protocol router (unchanged since 0.3.7) has unbounded internal
-receivers and SyncedPlayer callbacks use locks. Application-level channel bounds do not fix those upstream
-properties. Split inbound receivers lack ordering IDs, so drain/discard pending
-audio on stream boundaries rather than decoding stale bytes in a new format.
+Sendspin 0.4.0's protocol router still has unbounded internal receivers and
+SyncedPlayer callbacks use locks. Application-level channel bounds do not fix
+those upstream properties. Its player session delivers starts, audio, clears and
+ends in one order and skips audio that a clear or end superseded, so nothing has
+to be drained at a boundary; the worker epoch still invalidates audio already
+handed to the audio thread.
 Do not enable upstream payload tracing where it might disclose protocol data.
 
 Check audio chunk continuity in server timestamp/sample coordinates, not local
@@ -635,7 +681,7 @@ Verification used local fixtures and the session bus only, not a live server.
 
 ## Laptop controller iteration (2026-09-08)
 
-- Retain Rust/Ratatui and the exact Sendspin 0.3.7 pin. The laptop endpoint is
+- Retain Rust/Ratatui and the exact Sendspin 0.4.0 pin. The laptop endpoint is
   embedded in MA-TUI, active while the application runs; no background service.
 - The settings screen is limited to connection/login and the local endpoint.
   Built-in login uses POST `/auth/login` with `provider_id`, `credentials`, and
