@@ -45,6 +45,14 @@ pub enum Update {
         uri: String,
         result: Result<Vec<crate::chapters::Chapter>, String>,
     },
+    /// The API schema the server reports, for what the interface may offer.
+    Schema(u32),
+    /// The playing item's bookmarks, answering LoadBookmarks for `uri`.
+    Bookmarks {
+        uri: String,
+        copy: crate::bookmarks::Copy,
+        result: Result<Vec<crate::bookmarks::Bookmark>, String>,
+    },
     /// The full item for the details pane, answering LoadDetails for `uri`.
     Details {
         uri: String,
@@ -172,6 +180,7 @@ impl Controller {
             // Re-read on reconnect: the server may have been upgraded.
             let mut learning = Pending::default();
             let mut events = events;
+            let mut schema = None;
             // Having a receiver does not mean the socket connected or
             // authenticated. Poll until the stream explicitly reports Online.
             let mut interval = tokio::time::interval(POLL);
@@ -225,9 +234,12 @@ impl Controller {
                                 Event::Online => {
                                     stale = Stale::all();
                                     // A reconnect can follow a server upgrade.
-                                    let schema = api.clone();
+                                    let (schema, told) = (api.clone(), tx.clone());
                                     learning.replace(tokio::spawn(async move {
                                         let _ = schema.refresh_schema().await;
+                                        if let Some(schema) = schema.schema() {
+                                            let _ = told.send(Update::Schema(schema)).await;
+                                        }
                                     }));
                                     interval = tokio::time::interval(POLL_LIVE);
                                     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -280,6 +292,7 @@ impl Controller {
                                     | Action::Search(_)
                                     | Action::LoadPlaylists { .. }
                                     | Action::LoadChapters { .. }
+                                    | Action::LoadBookmarks { .. }
                                     | Action::LoadDetails { .. }
                                     | Action::LoadTranscript { .. }
                                     | Action::LoadLyrics { .. }
@@ -345,6 +358,14 @@ impl Controller {
                             }));
                             continue;
                         }
+                        if let Action::LoadBookmarks { uri, copy } = command.action {
+                            let (api, tx) = (api.clone(), tx.clone());
+                            playlists.replace(tokio::spawn(async move {
+                                let result = api.bookmarks(&copy).await.map_err(|e| e.to_string());
+                                let _ = tx.send(Update::Bookmarks { uri, copy, result }).await;
+                            }));
+                            continue;
+                        }
                         if let Action::LoadChapters { uri } = command.action {
                             let (api, tx) = (api.clone(), tx.clone());
                             playlists.replace(tokio::spawn(async move {
@@ -383,6 +404,15 @@ impl Controller {
                     }
                     (false, None) => (None, None),
                 };
+                // Without an event stream nothing else says it became known.
+                if api.schema() != schema {
+                    schema = api.schema();
+                    if let Some(schema) = schema {
+                        if tx.send(Update::Schema(schema)).await.is_err() {
+                            break;
+                        }
+                    }
+                }
                 if let Some(players) = players {
                     let players = match players {
                         Ok(players) => players,
@@ -501,6 +531,17 @@ async fn execute(api: &ApiClient, request: Request) -> anyhow::Result<Option<&'s
         Action::CreatePlaylist { name, uri } => {
             api.create_playlist(&name, uri.as_deref()).await?;
             Ok(Some("Playlist created"))
+        }
+        Action::SetBookmark { copy, start, name } => {
+            // The status alone does not say so, and it is the usual reason.
+            api.set_bookmark(&copy, start, &name).await.map_err(|e| {
+                anyhow::anyhow!("{e}; the book or podcast may have to be in your library")
+            })?;
+            Ok(Some("Bookmark saved"))
+        }
+        Action::RemoveBookmark { copy, start } => {
+            api.remove_bookmark(&copy, start).await?;
+            Ok(Some("Bookmark removed"))
         }
         action => {
             let player = player.ok_or_else(|| anyhow::anyhow!("No player selected"))?;

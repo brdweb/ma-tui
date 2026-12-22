@@ -525,6 +525,32 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 }
             }
         }
+        Update::Schema(schema) => app.schema = Some(schema),
+        Update::Bookmarks { uri, copy, result } => {
+            // Only the request still waited for opens the list.
+            if app.bookmark_picker.as_deref() != Some(uri.as_str()) {
+                return None;
+            }
+            app.bookmark_picker = None;
+            if app.settings.is_some() {
+                return None;
+            }
+            // Never replace a menu opened while the read was out.
+            if app.menu.is_some() {
+                app.status = "Bookmarks loaded; close the menu to choose".into();
+                return None;
+            }
+            match result {
+                Err(error) => app.status = format!("Could not load bookmarks: {error}"),
+                Ok(found) if found.is_empty() => {
+                    app.status = "No bookmarks here yet; ? can add one at this position".into()
+                }
+                Ok(found) => {
+                    app.menu = Some(crate::bookmarks::menu(app, &uri, &copy, &found));
+                    app.status = "Choose a bookmark to go to it".into();
+                }
+            }
+        }
         // Only into the pane still open for that item.
         Update::Details { uri, result } => {
             if let Some(details) = app.details.as_mut().filter(|d| d.uri == uri) {

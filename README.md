@@ -213,6 +213,12 @@ A sleep timer can run for a number of minutes and, on Music Assistant 2.11, stop
 at the end of what is playing: the current track, episode or audiobook, or the
 current chapter. Now Playing shows a running timer and the time left.
 
+On Music Assistant 2.11 the menu also has **Bookmarks** while an audiobook or
+podcast episode plays: add one at the current position, with a name if you like,
+go to one, or remove one. Music Assistant keeps them with your user, for the copy
+that is playing; it needs the book or podcast to be in your library unless the
+provider keeps bookmarks itself.
+
 Search covers tracks, albums, artists, playlists, radio, audiobooks and podcasts
 (up to 50 results per type). Album and playlist results open their tracks; artists
 open albums and a top-tracks folder. Provider folders can expose music outside

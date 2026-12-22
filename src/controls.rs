@@ -44,6 +44,11 @@ pub enum PromptTarget {
     CreatePlaylist {
         uri: Option<String>,
     },
+    /// Names a bookmark at a position chosen before the name is typed.
+    Bookmark {
+        copy: crate::bookmarks::Copy,
+        start: f64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +75,21 @@ impl Prompt {
                 Ok(Action::CreatePlaylist {
                     name: name.into(),
                     uri: uri.clone(),
+                })
+            }
+            PromptTarget::Bookmark { copy, start } => {
+                let name = self.value.trim();
+                if name.chars().count() > crate::bookmarks::NAME_LIMIT {
+                    return Err("Bookmark names cannot exceed 200 characters");
+                }
+                Ok(Action::SetBookmark {
+                    copy: copy.clone(),
+                    start: *start,
+                    name: if name.is_empty() {
+                        crate::ui::duration(*start)
+                    } else {
+                        name.into()
+                    },
                 })
             }
             PromptTarget::Command { command, argument } => {
@@ -116,11 +136,13 @@ pub struct Entry {
 }
 
 /// Headings in the order they are shown; entries keep their order within one.
-const SECTIONS: [&str; 11] = [
-    PLAYBACK, CHAPTERS, VOLUME, QUEUE, GROUPING, SOURCES, OPTIONS, SLEEP, MEDIA, PLAYLISTS, NEW,
+const SECTIONS: [&str; 12] = [
+    PLAYBACK, CHAPTERS, BOOKMARKS, VOLUME, QUEUE, GROUPING, SOURCES, OPTIONS, SLEEP, MEDIA,
+    PLAYLISTS, NEW,
 ];
 const PLAYBACK: &str = "Playback";
 const CHAPTERS: &str = "Chapters";
+pub(crate) const BOOKMARKS: &str = "Bookmarks";
 const VOLUME: &str = "Volume";
 const QUEUE: &str = "Queue";
 const GROUPING: &str = "Grouping";
@@ -148,6 +170,32 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// Asks before `action`. The cursor starts on the entry that does nothing.
+    fn confirm(
+        player: Option<String>,
+        item: String,
+        title: String,
+        yes: String,
+        action: Action,
+    ) -> Self {
+        let entry = |label, action| Entry {
+            section: "Are you sure?",
+            label,
+            action,
+        };
+        Self {
+            prompt: None,
+            error: String::new(),
+            player,
+            title,
+            entries: vec![entry("Cancel".into(), Action::None), entry(yes, action)],
+            cursor: 0,
+            filter: String::new(),
+            filtering: false,
+            item,
+        }
+    }
+
     /// Entry indices matching the filter, case-insensitively.
     pub fn visible(&self) -> Vec<usize> {
         if self.filter.trim().is_empty() {
@@ -268,6 +316,7 @@ impl Menu {
                 Action::Seek(crate::chapters::seek_point(chapter)),
             );
         }
+        menu.entries.extend(crate::bookmarks::entries(app));
         if let Some(powered) = p["powered"].as_bool() {
             menu.player_command(
                 PLAYBACK,
@@ -817,11 +866,11 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
             } else {
                 app.connected
             };
-            let stale_chapter = menu
+            let stale_place = menu
                 .selected()
-                .is_some_and(|entry| entry.section == CHAPTERS)
+                .is_some_and(|entry| matches!(entry.section, CHAPTERS | BOOKMARKS))
                 && crate::chapters::playing_uri(&app.queue_details) != menu.item;
-            let action = if stale_chapter {
+            let action = if stale_place {
                 app.status = "Another item is playing; reopen controls for its chapters".into();
                 Action::None
             } else if permitted {
@@ -834,6 +883,11 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
                 menu.prompt = Some(prompt);
                 return Action::None;
             }
+            if let Action::Confirm { title, yes, action } = action {
+                let (player, item) = (menu.player.clone(), menu.item.clone());
+                app.menu = Some(Menu::confirm(player, item, title, yes, *action));
+                return Action::None;
+            }
             app.menu = None;
             // The pane opens at once; the read fills it in.
             if let Action::LoadDetails { uri, title } = &action {
@@ -841,6 +895,9 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
             }
             if let Action::LoadLyrics { uri, title } = &action {
                 app.details = Some(crate::details::Details::lyrics(uri, title));
+            }
+            if let Action::LoadBookmarks { uri, .. } = &action {
+                app.bookmark_picker = Some(uri.clone());
             }
             if let Action::LoadChapters { uri } = &action {
                 app.chapter_picker = Some(uri.clone());

@@ -11,6 +11,12 @@
   that track's. Timed lyrics follow playback line by line. MA-TUI asks Music
   Assistant for them only when you open them.
 
+### Bookmarks
+
+- On Music Assistant 2.11, mark a place in the playing audiobook or podcast
+  episode, go back to it, or remove it, from **Bookmarks** in the playback
+  controls. Removing asks first.
+
 ### Sleep timer
 
 - Now Playing shows a running sleep timer and the time left.

@@ -492,6 +492,59 @@ impl ApiClient {
             .await
     }
 
+    /// The bookmarks of one copy of an audiobook or episode.
+    pub async fn bookmarks(
+        &self,
+        copy: &crate::bookmarks::Copy,
+    ) -> Result<Vec<crate::bookmarks::Bookmark>> {
+        let answer = self
+            .command(
+                "music/bookmarks",
+                json!({
+                    "media_type": copy.media_type,
+                    "item_id": copy.item_id,
+                    "provider_instance_id_or_domain": copy.provider,
+                }),
+            )
+            .await?;
+        Ok(crate::bookmarks::parse(&answer, copy))
+    }
+
+    /// Add a bookmark, or rename the one at exactly this position.
+    pub async fn set_bookmark(
+        &self,
+        copy: &crate::bookmarks::Copy,
+        start: f64,
+        name: &str,
+    ) -> Result<()> {
+        self.command(
+            "music/set_bookmark",
+            json!({
+                "media_type": copy.media_type,
+                "provider_instance_id": copy.provider,
+                "provider_item_id": copy.item_id,
+                "start": start,
+                "name": name,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn remove_bookmark(&self, copy: &crate::bookmarks::Copy, start: f64) -> Result<()> {
+        self.command(
+            "music/remove_bookmark",
+            json!({
+                "media_type": copy.media_type,
+                "provider_instance_id": copy.provider,
+                "provider_item_id": copy.item_id,
+                "start": start,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// A track's lyrics in the shape of a transcript, `[text, cues]`.
     ///
     /// The server looks them up from the whole track, not from its URI, and

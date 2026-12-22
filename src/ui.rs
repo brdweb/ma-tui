@@ -102,6 +102,27 @@ pub enum Action {
     LoadChapters {
         uri: String,
     },
+    /// Read the playing copy's bookmarks, for the bookmark list.
+    LoadBookmarks {
+        uri: String,
+        copy: crate::bookmarks::Copy,
+    },
+    /// Save a bookmark in one copy of an item.
+    SetBookmark {
+        copy: crate::bookmarks::Copy,
+        start: f64,
+        name: String,
+    },
+    RemoveBookmark {
+        copy: crate::bookmarks::Copy,
+        start: f64,
+    },
+    /// Ask before doing `action`, in a menu whose first entry does nothing.
+    Confirm {
+        title: String,
+        yes: String,
+        action: Box<Action>,
+    },
     /// Replace the queue with an audiobook, starting at the chapter the
     /// server numbers `chapter`.
     PlayChapter {
@@ -114,6 +135,9 @@ impl Action {
     /// Whether this is aimed at a speaker. A library edit is not: it changes
     /// what the server stores, so it stands on its own.
     pub fn needs_player(&self) -> bool {
+        if let Action::Confirm { action, .. } = self {
+            return action.needs_player();
+        }
         !matches!(
             self,
             Action::MarkPlayed { .. }
@@ -123,6 +147,9 @@ impl Action {
                 | Action::AddToPlaylist { .. }
                 | Action::CreatePlaylist { .. }
                 | Action::LoadChapters { .. }
+                | Action::LoadBookmarks { .. }
+                | Action::SetBookmark { .. }
+                | Action::RemoveBookmark { .. }
                 | Action::LoadDetails { .. }
                 | Action::LoadTranscript { .. }
                 | Action::LoadLyrics { .. }
@@ -793,6 +820,10 @@ pub struct App {
     /// The audiobook whose chapter picker was asked for and has not arrived,
     /// so a slow answer opens only for that request.
     pub chapter_picker: Option<String>,
+    /// The item whose bookmarks were asked for and have not arrived.
+    pub bookmark_picker: Option<String>,
+    /// The API schema the server reports, once known.
+    pub schema: Option<u32>,
     /// Draw covers as sixel rather than half blocks.
     pub sixel: bool,
     /// Where the cover was laid out this frame, for a renderer that has to
@@ -848,6 +879,8 @@ impl Default for App {
             chapters: crate::chapters::Chapters::default(),
             details: None,
             chapter_picker: None,
+            bookmark_picker: None,
+            schema: None,
             sixel: false,
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),

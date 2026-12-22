@@ -80,7 +80,11 @@ fn demo() -> App {
         // without a server.
         queue_details: serde_json::json!({"current_item":{"media_item":{
             "uri":"demo://track/sample","media_type":"track","name":"Sample track"
+        },"streamdetails":{
+            // Tracks have no bookmarks; this one shows them for the demo.
+            "media_type":"audiobook","provider":"demo","item_id":"sample"
         }}}),
+        schema: Some(ma_tui::bookmarks::SCHEMA),
         chapters: ma_tui::chapters::Chapters {
             uri: "demo://track/sample".into(),
             list: demo_chapters(&["Opening", "Theme", "Bridge", "Coda"]),
@@ -167,6 +171,22 @@ async fn main() -> Result<()> {
                             result: Ok(ma_tui::lyrics::as_transcript(&serde_json::json!([
                                 null, lrc
                             ]))),
+                        },
+                    );
+                } else if let ui::Action::LoadBookmarks { uri, copy } = action {
+                    let bookmark = |start, name: &str| ma_tui::bookmarks::Bookmark {
+                        start,
+                        name: name.into(),
+                    };
+                    ma_tui::presentation::apply(
+                        app,
+                        ma_tui::controller::Update::Bookmarks {
+                            uri,
+                            copy,
+                            result: Ok(vec![
+                                bookmark(31.0, "A fictional place"),
+                                bookmark(150.0, "Another one"),
+                            ]),
                         },
                     );
                 } else if let ui::Action::LoadChapters { uri } = action {

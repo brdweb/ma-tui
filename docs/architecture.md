@@ -506,6 +506,34 @@ computed at word boundaries as the paragraph wraps.
 Sources: `MediaItemMetadata` in music-assistant/models 1.1.205 and
 `helpers/podcast_parsers.py` at server tag 2.10.9.
 
+## Bookmarks (2026-12-22, against 2.11.1)
+
+`music/bookmarks`, `music/set_bookmark` and `music/remove_bookmark` are offered
+from schema 133, stable 2.11.0. The controller passes the schema on to the
+interface as `Update::Schema`, because this is the first menu entry that no
+field in a player or queue payload announces.
+
+A bookmark belongs to one user and one provider's copy of an audiobook or
+episode. The queue item may be the library's, so the copy is read from
+`current_item.streamdetails` (`provider`, `item_id`, `media_type`), and nothing
+is offered without it. For an audiobook the server answers with the bookmarks
+of every copy; only those of the playing copy are listed, because a position in
+another file need not be the same place. Some providers keep the bookmarks
+themselves. For the others Music Assistant does, and refuses an item whose book
+or podcast is not in the library.
+
+Removing matches the start position exactly, so `serde_json` runs with
+`float_roundtrip`: its default parser can be off in the last digit, which would
+make a bookmark set by another client impossible to remove. The list is read
+each time it is opened, so `bookmarks_updated` needs no handling.
+
+An entry of the list seeks, so like a chapter it is refused once another item
+plays. Adding and removing name the copy and cannot reach another item. The
+position is taken when the controls open and is shown in the entry.
+`Action::Confirm` asks before removing, in a menu that starts on **Cancel**.
+
+Source: `controllers/music/bookmarks.py` at server tag 2.11.1.
+
 ## Lyrics (2026-12-22, against 2.10.16 and 2.11.1)
 
 `metadata/get_track_lyrics(track)` takes the whole track object, not a URI, so
