@@ -117,6 +117,13 @@ pub enum Action {
         copy: crate::bookmarks::Copy,
         start: f64,
     },
+    /// Remove or move the track a library playlist has at `position`.
+    EditPlaylist {
+        playlist_id: String,
+        position: u64,
+        uri: String,
+        change: crate::playlists::Change,
+    },
     /// Ask before doing `action`, in a menu whose first entry does nothing.
     Confirm {
         title: String,
@@ -150,6 +157,7 @@ impl Action {
                 | Action::LoadBookmarks { .. }
                 | Action::SetBookmark { .. }
                 | Action::RemoveBookmark { .. }
+                | Action::EditPlaylist { .. }
                 | Action::LoadDetails { .. }
                 | Action::LoadTranscript { .. }
                 | Action::LoadLyrics { .. }
@@ -1054,6 +1062,9 @@ fn hints(app: &App) -> &'static str {
         }
         Focus::Music if matches!(&app.music.page.target, crate::music::Target::Podcast { .. }) => {
             "Enter open/play menu · P playback menu · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · Esc back · r reload · [/] previous/next page · / search · Tab change pane"
+        }
+        Focus::Music if app.music.page.editable_playlist().is_some() => {
+            "Enter open/play menu · P playback menu · H play from here · Delete remove track · Shift-J/K move track · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"
         }
         Focus::Music if app.music.page.is_ordered_collection() => {
             "Enter open/play menu · P playback menu · H play from here · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"

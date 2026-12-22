@@ -223,6 +223,10 @@ pub struct Media {
     /// Listening progress, for the media types that report it.
     pub fully_played: bool,
     pub resume_ms: Option<u64>,
+    /// Where a playlist's own listing has this item, as the server counts.
+    pub position: Option<u64>,
+    /// Whether the server lets this user change a playlist's tracks.
+    pub editable: bool,
     pub open: Option<Target>,
 }
 impl Media {
@@ -240,6 +244,8 @@ impl Media {
             available: true,
             fully_played: false,
             resume_ms: None,
+            position: None,
+            editable: false,
             open: Some(target),
         }
     }
@@ -327,6 +333,8 @@ impl Media {
                 )),
             fully_played,
             resume_ms,
+            position: v["position"].as_u64(),
+            editable: kind == "playlist" && v["is_editable"] == true,
             open,
         }
     }
@@ -447,8 +455,27 @@ pub fn demo_listing(target: &Target) -> Vec<Media> {
         | Target::RecentlyAdded
         | Target::RecentlyPlayed => "track",
     };
+    if matches!(target, Target::Playlist { .. }) {
+        let tracks = ["First", "Second", "Third"].iter().zip(1..);
+        return tracks
+            .map(|(name, position)| {
+                Media::parse(
+                    &json!({"name":format!("{name} sample track"),"position":position,
+                            "uri":format!("demo://track/{position}"),"media_type":"track",
+                            "artists":[{"name":"Fictional artist"}]}),
+                    "track",
+                )
+            })
+            .collect();
+    }
+    // Only a library playlist can be edited.
+    let provider = if kind == "playlist" {
+        "library"
+    } else {
+        "demo"
+    };
     vec![Media::parse(
-        &json!({"name":format!("Sample {kind} — offline preview"),"item_id":"sample","provider":"demo","uri":format!("demo://{kind}/sample"),"media_type":kind,"artists":[{"name":"Fictional artist"}],
+        &json!({"name":format!("Sample {kind} — offline preview"),"item_id":"sample","provider":provider,"is_editable":true,"uri":format!("demo://{kind}/sample"),"media_type":kind,"artists":[{"name":"Fictional artist"}],
                 "podcast":{"name":"Fictional show"},"season":2,"episode_number":14,"metadata":{"release_date":"2026-11-01T06:00:00+00:00"}}),
         kind,
     )]
@@ -460,6 +487,8 @@ pub struct Page {
     /// The URI of the item this page was opened from, empty for a page that
     /// is not one item.
     pub uri: String,
+    /// Whether it is a playlist whose tracks can be changed.
+    pub editable: bool,
     pub title: String,
     pub items: Vec<Media>,
     pub cursor: usize,
@@ -573,6 +602,7 @@ impl Default for Page {
         Self {
             target: Target::Home,
             uri: String::new(),
+            editable: false,
             title: "Music library".into(),
             items,
             cursor: 0,
@@ -592,6 +622,11 @@ pub struct Browser {
     /// The input stays here so a browser filter cannot leak into global search.
     pub filtering: bool,
     pub filter_input: String,
+    /// Whether a playlist edit was sent and has not been answered. Positions
+    /// shown are out of date until then.
+    pub editing: bool,
+    /// Where a moved track is highlighted once the page has been read again.
+    follow: Option<(u64, String)>,
     /// When progress was last re-read, so a playing audiobook's steady stream
     /// of playlog updates cannot turn into a steady stream of requests.
     refreshed: Option<std::time::Instant>,
@@ -626,10 +661,34 @@ impl Browser {
         self.refreshed = Some(now);
         Some(self.reload())
     }
+    /// Note an edit that was sent, so no other is based on the old positions.
+    pub fn edit_sent(&mut self, action: &Action) {
+        if let Action::EditPlaylist { uri, change, .. } = action {
+            self.editing = true;
+            self.follow = match change {
+                crate::playlists::Change::MoveTo(to) => Some((*to, uri.clone())),
+                crate::playlists::Change::Remove => None,
+            };
+        }
+    }
+    /// An edit was answered. Its page is read again if it is still shown,
+    /// after a failure too, because the playlist may then not be as listed.
+    pub fn edit_answered(&mut self, playlist_id: &str, done: bool) -> Option<Action> {
+        self.editing = false;
+        if !done {
+            self.follow = None;
+        }
+        if self.page.editable_playlist() == Some(playlist_id) {
+            return Some(self.reload());
+        }
+        self.follow = None;
+        None
+    }
     /// Open what an item leads to, remembering which item it was.
     pub fn open(&mut self, target: Target, media: &Media) -> Action {
         let action = self.navigate(target, media.title.clone());
         self.page.uri = media.uri.clone();
+        self.page.editable = media.editable;
         action
     }
     pub fn navigate(&mut self, target: Target, title: String) -> Action {
@@ -640,6 +699,7 @@ impl Browser {
         self.page = Page {
             target,
             uri: String::new(),
+            editable: false,
             title,
             items: vec![],
             cursor: 0,
@@ -655,6 +715,7 @@ impl Browser {
         self.page = Page {
             target,
             uri,
+            editable: false,
             title,
             items: vec![],
             cursor: 0,
@@ -701,6 +762,12 @@ impl Browser {
                 });
                 self.page.items = items;
                 self.page.next = next;
+                if let Some((position, uri)) = self.follow.take() {
+                    let moved = |item: &Media| item.position == Some(position) && item.uri == uri;
+                    if let Some(row) = self.page.items.iter().position(moved) {
+                        self.page.cursor = row;
+                    }
+                }
                 self.page.cursor = self
                     .page
                     .cursor
@@ -910,22 +977,22 @@ impl ApiClient {
             }
             Target::Album { id, provider } => (
                 "music/albums/album_tracks".into(),
-                json!({"item_id":id,"provider_instance_id_or_domain":provider}),
+                whole(id, provider),
                 "track",
             ),
             Target::Playlist { id, provider } => (
                 "music/playlists/playlist_tracks".into(),
-                json!({"item_id":id,"provider_instance_id_or_domain":provider}),
+                whole(id, provider),
                 "track",
             ),
             Target::Artist { id, provider } => (
                 "music/artists/artist_albums".into(),
-                json!({"item_id":id,"provider_instance_id_or_domain":provider}),
+                whole(id, provider),
                 "album",
             ),
             Target::ArtistTracks { id, provider } => (
                 "music/artists/artist_tracks".into(),
-                json!({"item_id":id,"provider_instance_id_or_domain":provider}),
+                whole(id, provider),
                 "track",
             ),
             Target::Podcast {
@@ -1000,6 +1067,12 @@ impl ApiClient {
         };
         Ok((items, next))
     }
+}
+
+/// The whole of a collection: 2.11 answers with its first 500 items unless
+/// told otherwise, and 2.10 always answers with all of them.
+fn whole(id: &str, provider: &str) -> Value {
+    json!({"item_id":id,"provider_instance_id_or_domain":provider,"limit":0})
 }
 
 pub fn choose(app: &mut App, media: &Media) -> Action {
@@ -1108,6 +1181,9 @@ pub fn choose(app: &mut App, media: &Media) -> Action {
                 uri: media.uri.clone(),
             },
         });
+    }
+    if app.focus == Focus::Music {
+        entries.extend(crate::playlists::entries(app, media));
     }
     // Reading about an item needs no speaker. Last, so it moves no other entry.
     if crate::details::offered(&media.kind) && !media.uri.is_empty() {
@@ -1404,6 +1480,19 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
                     Action::EnqueueMany(uris),
                 ))
             }
+        }
+        KeyCode::Delete | KeyCode::Char('J') | KeyCode::Char('K')
+            if matches!(app.music.page.target, Target::Playlist { .. }) =>
+        {
+            use crate::playlists::Step;
+            Some(crate::playlists::key(
+                app,
+                match key.code {
+                    KeyCode::Delete => Step::Remove,
+                    KeyCode::Char('J') => Step::Down,
+                    _ => Step::Up,
+                },
+            ))
         }
         KeyCode::Char('H') => {
             if app.music.loading {

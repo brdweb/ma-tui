@@ -14,6 +14,7 @@ pub mod events;
 pub mod lyrics;
 pub mod mpris;
 pub mod music;
+pub mod playlists;
 pub mod presentation;
 pub mod settings;
 pub mod sleep;

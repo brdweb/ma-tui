@@ -10,6 +10,11 @@
 - **L** shows the playing track's lyrics, and **Lyrics** in a track's menu shows
   that track's. Timed lyrics follow playback line by line. MA-TUI asks Music
   Assistant for them only when you open them.
+- Edit a playlist from its page, where Music Assistant lets you: **Delete**
+  removes the highlighted track after asking, and on Music Assistant 2.11
+  **J** and **K** move it down and up. The same entries are in the track's menu.
+- Albums, playlists and artists with more than 500 items are listed whole on
+  Music Assistant 2.11.
 
 ### Bookmarks
 

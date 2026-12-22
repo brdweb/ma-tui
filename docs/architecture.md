@@ -506,6 +506,38 @@ computed at word boundaries as the paragraph wraps.
 Sources: `MediaItemMetadata` in music-assistant/models 1.1.205 and
 `helpers/podcast_parsers.py` at server tag 2.10.9.
 
+## Playlist editing (2026-12-22, against 2.10.16 and 2.11.1)
+
+`playlists.rs` edits a library playlist with `is_editable` from its own page.
+The server changes playlists by 1-based position, so an edit takes the
+`position` the listing gave the track, not its row, and a move goes to the
+position of the neighbour.
+
+The playlist may have changed since it was listed. 2.11 takes the track's URI
+and refuses when another track holds the position. 2.10 ignores the URI and
+removes whatever is there, so there MA-TUI reads the playlist anew
+(`force_refresh`) just before and refuses itself; a change in the moment
+between the two is not caught. Schema 133, stable 2.11.0, tells the two apart
+and also gates `move_playlist_track`, which 2.10 does not have.
+
+`remove_playlist_tracks` only starts a background task, so MA-TUI follows it
+with `tasks/get` for up to ten seconds and reads the page again when it is
+done. Reading tasks needs a scope that not every user has; the page is then
+read after a second. `move_playlist_track` answers when the new order is
+stored. Edits run beside the controller's loop, so transport keys do not wait.
+Until one is answered the positions on screen are out of date, so another edit
+is refused. A failed edit reads the page again too.
+
+A provider may allow removing but not moving. Nothing in the listing says so,
+so a refusal is reported with that reason.
+
+From 2.11 `album_tracks`, `playlist_tracks`, `artist_albums` and
+`artist_tracks` answer with at most 500 items by default. They are asked for
+with `limit: 0`, which means all; 2.10 ignores the argument and sends all.
+
+Sources: `controllers/music/media/playlists.py` and
+`controllers/tasks/controller.py` at server tags 2.11.1 and 2.10.9.
+
 ## Bookmarks (2026-12-22, against 2.11.1)
 
 `music/bookmarks`, `music/set_bookmark` and `music/remove_bookmark` are offered

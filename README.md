@@ -157,6 +157,8 @@ playback.
 | Enter in music/search | Open a collection/folder, or open a playable item's menu |
 | P in music/search | Open the full playback menu for the highlighted item |
 | H in an album or playlist | Replace the queue with it, starting at the highlighted track |
+| Delete in an editable playlist | Remove the highlighted track from the playlist, after asking |
+| J / K in an editable playlist | Move the highlighted track down / up (Music Assistant 2.11) |
 | f in music/search | Toggle favourite on the highlighted item |
 | i in music/search | Details of a podcast, episode or audiobook: show notes, date, people, links; Esc closes |
 | t in details | Read the episode's transcript, when the server has one (Music Assistant 2.11); t again returns to the details |

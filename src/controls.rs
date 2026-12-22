@@ -170,30 +170,28 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// Asks before `action`. The cursor starts on the entry that does nothing.
-    fn confirm(
-        player: Option<String>,
-        item: String,
-        title: String,
-        yes: String,
-        action: Action,
-    ) -> Self {
+    /// The question of an `Action::Confirm`. The cursor starts on the entry
+    /// that does nothing.
+    pub(crate) fn ask(player: Option<String>, item: String, confirm: Action) -> Option<Self> {
+        let Action::Confirm { title, yes, action } = confirm else {
+            return None;
+        };
         let entry = |label, action| Entry {
             section: "Are you sure?",
             label,
             action,
         };
-        Self {
+        Some(Self {
             prompt: None,
             error: String::new(),
             player,
             title,
-            entries: vec![entry("Cancel".into(), Action::None), entry(yes, action)],
+            entries: vec![entry("Cancel".into(), Action::None), entry(yes, *action)],
             cursor: 0,
             filter: String::new(),
             filtering: false,
             item,
-        }
+        })
     }
 
     /// Entry indices matching the filter, case-insensitively.
@@ -883,12 +881,12 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
                 menu.prompt = Some(prompt);
                 return Action::None;
             }
-            if let Action::Confirm { title, yes, action } = action {
-                let (player, item) = (menu.player.clone(), menu.item.clone());
-                app.menu = Some(Menu::confirm(player, item, title, yes, *action));
+            if matches!(action, Action::Confirm { .. }) {
+                app.menu = Menu::ask(menu.player.clone(), menu.item.clone(), action);
                 return Action::None;
             }
             app.menu = None;
+            app.music.edit_sent(&action);
             // The pane opens at once; the read fills it in.
             if let Action::LoadDetails { uri, title } = &action {
                 app.details = Some(crate::details::Details::loading(uri, title));

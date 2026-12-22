@@ -900,7 +900,8 @@ async fn library_browse_paginates_and_preserves_query_order_and_favorite_filter(
 #[tokio::test]
 async fn browse_routes_collections_and_provider_folders_without_player_commands() {
     use ma_tui::music::{Kind, Order, Target};
-    let args = json!({"item_id":"fixture","provider_instance_id_or_domain":"provider"});
+    // 2.11 cuts these four off at 500 items unless asked for all of them.
+    let args = json!({"item_id":"fixture","provider_instance_id_or_domain":"provider","limit":0});
     for (target, command, expected) in [
         (
             Target::Album {

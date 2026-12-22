@@ -45,6 +45,12 @@ pub enum Update {
         uri: String,
         result: Result<Vec<crate::chapters::Chapter>, String>,
     },
+    /// A playlist edit is done, or was refused.
+    PlaylistEdited {
+        playlist_id: String,
+        change: crate::playlists::Change,
+        result: Result<(), String>,
+    },
     /// The API schema the server reports, for what the interface may offer.
     Schema(u32),
     /// The playing item's bookmarks, answering LoadBookmarks for `uri`.
@@ -194,6 +200,9 @@ impl Controller {
             // than left to finish unread.
             let (mut browsing, mut searching, mut playlists) =
                 (Pending::default(), Pending::default(), Pending::default());
+            // Waiting for a playlist to change must not delay a transport key
+            // either. The interface sends one edit at a time.
+            let mut editing = Pending::default();
             // The cover only changes when the item does, so it is fetched then
             // rather than on every queue read.
             let (mut covering, mut cover) = (Pending::default(), String::new());
@@ -293,6 +302,8 @@ impl Controller {
                                     | Action::LoadPlaylists { .. }
                                     | Action::LoadChapters { .. }
                                     | Action::LoadBookmarks { .. }
+                                    // Names the track, so it cannot hit another.
+                                    | Action::EditPlaylist { .. }
                                     | Action::LoadDetails { .. }
                                     | Action::LoadTranscript { .. }
                                     | Action::LoadLyrics { .. }
@@ -355,6 +366,17 @@ impl Controller {
                             playlists.replace(tokio::spawn(async move {
                                 let result = api.item(&uri).await.map_err(|e| e.to_string());
                                 let _ = tx.send(Update::Details { uri, result }).await;
+                            }));
+                            continue;
+                        }
+                        if let Action::EditPlaylist { playlist_id, position, uri, change } = command.action {
+                            let (api, tx) = (api.clone(), tx.clone());
+                            editing.replace(tokio::spawn(async move {
+                                let result = api
+                                    .edit_playlist(&playlist_id, position, &uri, change)
+                                    .await
+                                    .map_err(|e| e.to_string());
+                                let _ = tx.send(Update::PlaylistEdited { playlist_id, change, result }).await;
                             }));
                             continue;
                         }

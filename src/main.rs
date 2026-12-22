@@ -189,6 +189,11 @@ async fn main() -> Result<()> {
                             ]),
                         },
                     );
+                } else if let ui::Action::EditPlaylist {
+                    position, change, ..
+                } = action
+                {
+                    ma_tui::playlists::demo_edit(app, position, change);
                 } else if let ui::Action::LoadChapters { uri } = action {
                     // Fictional chapters, so the picker can be seen offline.
                     let chapters = demo_chapters(&["Opening", "Theme", "Bridge", "Coda"]);

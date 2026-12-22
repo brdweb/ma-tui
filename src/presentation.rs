@@ -525,6 +525,21 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 }
             }
         }
+        Update::PlaylistEdited {
+            playlist_id,
+            change,
+            result,
+        } => {
+            let done = result.is_ok();
+            app.status = match result {
+                Ok(()) if change == crate::playlists::Change::Remove => {
+                    "Removed from the playlist".into()
+                }
+                Ok(()) => "Moved in the playlist".into(),
+                Err(error) => format!("Playlist not changed: {error}"),
+            };
+            return app.music.edit_answered(&playlist_id, done);
+        }
         Update::Schema(schema) => app.schema = Some(schema),
         Update::Bookmarks { uri, copy, result } => {
             // Only the request still waited for opens the list.
@@ -605,6 +620,9 @@ pub fn not_sent(app: &mut App, action: &Action) {
                     "Busy: press t twice to try again".into(),
                 ));
             }
+        }
+        Action::EditPlaylist { .. } => {
+            app.music.edit_answered("", false);
         }
         Action::LoadLyrics { uri, .. } => {
             if let Some(details) = app.details.as_mut().filter(|d| d.uri == *uri) {
