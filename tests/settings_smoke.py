@@ -33,6 +33,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
     def do_GET(self):
+        # No event socket here: the application falls back to polling.
+        if self.path == prefix + '/ws':
+            self.reply({}, 404)
+            return
         assert self.path == prefix + '/info'
         assert 'Authorization' not in self.headers
         # Offline 2.10.5 /info fixture; upstream API_SCHEMA_VERSION is 65.
@@ -58,7 +62,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif req['command'] == 'players/all': self.reply([{'player_id':'speaker', 'name':'Fixture speaker', 'available':True}])
         else: raise AssertionError(req['command'])
 
-server = http.server.ThreadingHTTPServer(('127.0.0.1',0), Handler)
+errors = []
+class Server(http.server.ThreadingHTTPServer):
+    # Handlers run in their own threads, where a failed assertion would only be
+    # printed. Keep it, so that it fails the test. The application may drop a
+    # connection when it quits.
+    def handle_error(self, request, client_address):
+        error = sys.exc_info()[1]
+        if not isinstance(error, ConnectionError):
+            errors.append(error)
+            super().handle_error(request, client_address)
+
+server = Server(('127.0.0.1',0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory(prefix='ma-tui-settings-') as tmp:
     tmp = pathlib.Path(tmp)
@@ -137,4 +152,5 @@ else:
             os.close(master);os.close(slave)
     assert calls.count('login')==(0 if token_mode else 2), 'restart should reuse saved credentials'
 server.shutdown()
+assert not errors, f'fixture server rejected a request: {errors!r}'
 print(('Token' if token_mode else 'Password') + ' settings PTY passed: failed/successful login, masked secrets, long URL/password paste, saved login after restart, live palette reload')
