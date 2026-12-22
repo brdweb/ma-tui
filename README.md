@@ -207,6 +207,10 @@ play/remove/reorder/clear, **Save queue as playlist…**, playback transfer,
 audiobook/podcast speed, and media URIs. Entries are grouped under headings and
 **/** filters them.
 
+A sleep timer can run for a number of minutes and, on Music Assistant 2.11, stop
+at the end of what is playing: the current track, episode or audiobook, or the
+current chapter. Now Playing shows a running timer and the time left.
+
 Search covers tracks, albums, artists, playlists, radio, audiobooks and podcasts
 (up to 50 results per type). Album and playlist results open their tracks; artists
 open albums and a top-tracks folder. Provider folders can expose music outside

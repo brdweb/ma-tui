@@ -14,6 +14,7 @@ pub mod mpris;
 pub mod music;
 pub mod presentation;
 pub mod settings;
+pub mod sleep;
 pub mod terminal_ui;
 pub mod text;
 pub mod theme;

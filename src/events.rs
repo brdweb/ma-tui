@@ -184,7 +184,9 @@ pub fn translate(value: &serde_json::Value) -> Option<Event> {
             .map(str::to_owned)
     };
     match name {
-        "player_added" | "player_updated" | "player_removed" => Some(Event::Players),
+        "player_added" | "player_updated" | "player_removed" | "player_sleep_timer_updated" => {
+            Some(Event::Players)
+        }
         "queue_updated" => Some(Event::Queue(object()?)),
         "queue_items_updated" => Some(Event::QueueItems(object()?)),
         "queue_time_updated" => {

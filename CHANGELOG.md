@@ -8,6 +8,13 @@
   track, or **Play from here** in its menu, replaces the queue with that track
   and everything after it.
 
+### Sleep timer
+
+- Now Playing shows a running sleep timer and the time left.
+- On Music Assistant 2.11 the timer can also stop at the end of the current
+  track, episode, audiobook or chapter, from **Sleep timer** in the playback
+  controls.
+
 ### Local audio
 
 - Recognise MA-TUI's own speaker on Music Assistant 2.11. Stable 2.11 gives

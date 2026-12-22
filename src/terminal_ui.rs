@@ -88,6 +88,11 @@ pub fn run(
         let second = app.elapsed as u64;
         app.advance(std::time::Instant::now());
         dirty |= app.elapsed as u64 != second;
+        // Only a whole second of this changes what is shown, too.
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        dirty |= app.count_down(unix.as_secs_f64());
         if theme_check.elapsed() >= Duration::from_millis(500) {
             let previous = app.palette;
             crate::theme::reload(&mut app.palette, &theme_paths);

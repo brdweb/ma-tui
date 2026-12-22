@@ -506,6 +506,29 @@ computed at word boundaries as the paragraph wraps.
 Sources: `MediaItemMetadata` in music-assistant/models 1.1.205 and
 `helpers/podcast_parsers.py` at server tag 2.10.9.
 
+## Sleep timer (2026-12-22, against 2.10.16 and 2.11.1)
+
+The server owns the timer and stops playback; MA-TUI keeps none of its own. Both
+versions send `sleep_timer_expires_at` with every player, a Unix time or null.
+2.11 also sends `sleep_timer_mode` (`duration`, `end_of_item` or
+`end_of_chapter`) and takes it as `mode` in `players/sleep_timer/set`. The field
+is present as null when no timer runs, so its presence shows that the server has
+the modes and no schema number is needed.
+
+For the two new modes the expiry is an estimate, and null while playback is
+paused. `end_of_item` follows the queue: a skip moves it to the next item. The
+server refuses both unless its own queue plays or pauses something with a known
+duration, so they are offered only then, and `end_of_chapter` only for an item
+with chapters. A grouped speaker's timer is held by the player it follows
+(`synced_to` or `active_group`).
+
+The time left compares the server's clock with this computer's, so it is wrong
+by as much as the two differ. The stop itself is not affected.
+
+Sources: `controllers/players/sleep_timer.py` and
+`controllers/player_queues/sleep_timer.py` at server tag 2.11.1, and
+`controllers/players/controller.py` at 2.10.9.
+
 ## Play from here (2026-12-22, against 2.10.16 and 2.11.1)
 
 An album or playlist page keeps the URI of the item it was opened from, and only

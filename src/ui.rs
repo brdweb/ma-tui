@@ -219,6 +219,15 @@ impl App {
         }
     }
 
+    /// Bring the sleep timer shown up to date. `now` is Unix time in seconds.
+    /// Returns whether what is on screen changes.
+    pub fn count_down(&mut self, now: f64) -> bool {
+        let sleep = crate::sleep::label(self, now);
+        let changed = self.sleep != sleep;
+        self.sleep = sleep;
+        changed
+    }
+
     /// Why the visualizer has no samples, in terms of the selected speaker.
     /// A remote speaker's audio never reaches this machine.
     fn silence(&self) -> String {
@@ -744,6 +753,8 @@ pub struct App {
     /// between snapshots. `None` means there is nothing to carry.
     pub elapsed_at: Option<std::time::Instant>,
     pub duration: f64,
+    /// The running sleep timer as shown, kept up to date by `count_down`.
+    pub sleep: Option<String>,
     pub status: String,
     pub audio_status: String,
     pub focus: Focus,
@@ -812,6 +823,7 @@ impl Default for App {
             elapsed: 0.0,
             elapsed_at: None,
             duration: 0.0,
+            sleep: None,
             status: "Disconnected".into(),
             audio_status: "Local audio · disabled".into(),
             focus: Focus::Players,
@@ -1174,10 +1186,31 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
         Some(p) => format!("NOW PLAYING · {}", p.name.to_uppercase()),
         None => "NO SPEAKER SELECTED".into(),
     };
-    let labels = Layout::horizontal([Constraint::Min(10), Constraint::Length(24)]).split(rows[0]);
+    // A running sleep timer goes before the queue's order, and pushes it out
+    // where both would leave too little room for the speaker's name.
+    let order = order.join(" · ");
+    let mut right = Vec::new();
+    if let Some(sleep) = &app.sleep {
+        right.push(Span::styled(
+            sleep.clone(),
+            Style::default().fg(palette.accent),
+        ));
+        if columns(sleep) + 3 + columns(&order) + 30 <= rows[0].width as usize && !order.is_empty()
+        {
+            right.push(Span::raw(format!(" · {order}")));
+        }
+    } else {
+        right.push(Span::raw(order));
+    }
+    let right = Line::from(right);
+    let labels = Layout::horizontal([
+        Constraint::Min(10),
+        Constraint::Length((right.width() as u16).max(24)),
+    ])
+    .split(rows[0]);
     frame.render_widget(Paragraph::new(where_playing).style(dim), labels[0]);
     frame.render_widget(
-        Paragraph::new(order.join(" · "))
+        Paragraph::new(right)
             .style(dim)
             .alignment(ratatui::layout::Alignment::Right),
         labels[1],

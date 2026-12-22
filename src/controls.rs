@@ -412,6 +412,34 @@ impl Menu {
                 json!({"seconds":minutes*60}),
             );
         }
+        // The server refuses these unless something with an end is playing.
+        if crate::sleep::stops_at_ends(player)
+            && app.duration.is_finite()
+            && app.duration > 0.0
+            && matches!(player.state.as_str(), "playing" | "paused")
+        {
+            let item = match app.queue_details["current_item"]["media_item"]["media_type"].as_str()
+            {
+                Some("podcast_episode") => "episode",
+                Some("audiobook") => "audiobook",
+                Some("track") => "track",
+                _ => "item",
+            };
+            menu.player_command(
+                SLEEP,
+                format!("Sleep timer: end of this {item}"),
+                "sleep_timer/set",
+                json!({"mode":"end_of_item"}),
+            );
+            if !chapters.is_empty() {
+                menu.player_command(
+                    SLEEP,
+                    "Sleep timer: end of this chapter".into(),
+                    "sleep_timer/set",
+                    json!({"mode":"end_of_chapter"}),
+                );
+            }
+        }
         menu.player_command(
             SLEEP,
             "Cancel sleep timer".into(),

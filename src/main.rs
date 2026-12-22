@@ -58,8 +58,12 @@ fn demo() -> App {
         artist: "Fictional artist · no audio or network".into(),
         status: "Offline demo: controls do not affect any server".into(),
         selected_id: Some("demo".into()),
+        // A sleep timer waiting for paused playback, which has no time to show.
         players: vec![PlayerView {
-            details: serde_json::Value::Null,
+            details: serde_json::json!({
+                "sleep_timer_mode": "end_of_chapter",
+                "sleep_timer_expires_at": null,
+            }),
             id: "demo".into(),
             name: "This computer (demo)".into(),
             available: true,
@@ -102,6 +106,7 @@ async fn main() -> Result<()> {
     if args.demo && args.snapshot {
         let mut app = demo();
         ma_tui::theme::reload(&mut app.palette, &ma_tui::theme::paths());
+        app.count_down(0.0);
         let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30))?;
         terminal.draw(|f| ui::draw(f, &mut app))?;
         for row in terminal.backend().buffer().content.chunks(110) {
