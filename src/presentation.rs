@@ -227,16 +227,23 @@ pub fn select_local(app: &mut App, endpoint: &str) -> Option<String> {
     Some(id)
 }
 
-/// Whether a player is MA-TUI's own endpoint, directly or as the universal
-/// wrapper MA puts in front of it. Display names are never identity matches.
+/// Whether a player is MA-TUI's own endpoint, directly or as the player MA puts
+/// in front of it. A universal wrapper lists the endpoint in `output_protocols`;
+/// later servers give every player an id of their own, call its own output
+/// `native`, and name the endpoint in `protocols` instead. Display names are
+/// never identity matches.
 pub fn matches_endpoint(player: &PlayerView, endpoint: &str) -> bool {
+    let lists = |list: &str, id: &str| {
+        player.details[list]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|v| v[id].as_str() == Some(endpoint))
+    };
     !endpoint.is_empty()
         && (player.id == endpoint
-            || player.details["output_protocols"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|v| v["output_protocol_id"].as_str() == Some(endpoint)))
+            || lists("output_protocols", "output_protocol_id")
+            || lists("protocols", "protocol_id"))
 }
 
 /// Apply network snapshots only to the player/query they were requested for.

@@ -70,6 +70,18 @@ WebSocket response envelope. Resolve a selected player's active queue before
 queue commands; volume commands still target the player itself. Submit explicit
 `replace` or `add` options for play-media requests rather than relying on defaults.
 
+### Local endpoint identity (2026-12-22, against 2.11.1)
+
+2.10.x puts a `universal_player` in front of the Sendspin endpoint and lists the
+endpoint's client id in `output_protocols[].output_protocol_id`. Stable 2.11.1
+gives every player a server-assigned id (`pl…`), lists its own output as
+`native`, and names the client id in `protocols[].protocol_id`.
+`presentation::matches_endpoint` accepts all three places, so no schema check is
+needed. Commands and queues use the player's id, never the endpoint's.
+
+Source: `PlayerProtocolInfo` in `music-assistant-models` 1.1.264, and the
+`players/all` payload of a disposable 2.11.1 server.
+
 ### Stable target review (2026-11-12)
 
 MA-TUI targets stable Music Assistant 2.10.9 (API schema 65, as on 2.10.5).

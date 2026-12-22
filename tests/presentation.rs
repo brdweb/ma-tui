@@ -104,6 +104,33 @@ fn local_selection_resolves_universal_wrapper_and_preserves_user_selection() {
     );
 }
 
+/// Music Assistant 2.11.1 as recorded: the player has its own id, its output is
+/// `native`, and only `protocols` names the Sendspin client that registered.
+#[test]
+fn local_selection_finds_the_endpoint_behind_a_server_assigned_player_id() {
+    use ma_tui::presentation::{matches_endpoint, select_local};
+    let mut app = App {
+        connected: true,
+        players: vec![PlayerView {
+            id: "pl0123456789ab".into(),
+            available: true,
+            details: serde_json::json!({
+                "provider":"sendspin",
+                "output_protocols":[{"output_protocol_id":"native","protocol_domain":"sendspin","is_native":true}],
+                "protocols":[{"protocol_id":"local-sendspin","domain":"sendspin","role":"native"}],
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(!matches_endpoint(&app.players[0], "another-endpoint"));
+    assert!(!matches_endpoint(&app.players[0], ""));
+    assert_eq!(
+        select_local(&mut app, "local-sendspin"),
+        Some("pl0123456789ab".into())
+    );
+}
+
 /// A position from the event stream belongs to one queue, not to whatever
 /// happens to be on screen.
 #[test]

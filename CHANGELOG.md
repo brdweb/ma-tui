@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Local audio
+
+- Recognise MA-TUI's own speaker on Music Assistant 2.11. Stable 2.11 gives
+  every player an id of its own and names the Sendspin client separately, so
+  the speaker was neither selected at startup nor treated as local.
+
 ## 1.2.1 — 2026-12-09
 
 ### Podcasts and event stream
