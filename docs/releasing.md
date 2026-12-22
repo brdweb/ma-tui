@@ -119,6 +119,35 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 1.3.0 preparation (2026-12-22)
+
+1.3.0 adds playing from a chosen track, lyrics, bookmarks, a visible sleep timer
+that can stop at the end of an item or chapter, and playlist editing. It
+recognises the local speaker on Music Assistant 2.11, moves Sendspin to 0.4.0
+and targets stable Music Assistant 2.11.1.
+
+### Candidate evidence
+
+- Built on a NixOS host through nix-shell. `cargo fmt --check` and strict Clippy
+  passed, `355` tests passed with `14` ignored hardware/keyring/preview tests,
+  and `tests/packaging_build_input.py` passed (`13` tests). `cargo audit` found
+  only the existing allowed `rustix` warning.
+- The optimized `ma-tui 1.3.0` binary passed all five PTY fixtures
+  (`terminal_smoke.py`, `terminal_smoke.py sigterm`, `connected_smoke.py`,
+  `settings_smoke.py` and `settings_smoke.py token`). On NixOS the settings
+  fixture ran from a scratch copy with only its interpreter line changed; its
+  background `/ws` assertions appear as before.
+- Before the version change, the maintainer installed a Flatpak of `bb12df9`
+  (the CI executable of run 51152150554) on a PipeWire laptop, used it with real
+  sound, and reported that everything works. That is one machine and no
+  measurement of latency or multi-room sync.
+- The Flatpak verifier's silent default-output check is intermittent against
+  PulseAudio's `module-null-sink`: it reports "Audio output callbacks stalled"
+  when that sink pauses for about a second. In the same container 1.2.1 failed 10 of
+  75 runs and this code 9 of 75; with PipeWire's PulseAudio server both passed
+  40 of 40. A single failure with that message is not evidence of a
+  regression. Repeat it against PipeWire before drawing a conclusion.
+
 ## 1.2.1 publication (2026-12-09)
 
 - Published [v1.2.1](https://github.com/brdweb/ma-tui/releases/tag/v1.2.1)

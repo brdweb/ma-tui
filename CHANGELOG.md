@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-22
 
 ### Music
 
@@ -46,8 +46,12 @@
 
 - Target stable Music Assistant 2.11.1. 2.10.x keeps working as before. Local
   playback was checked against disposable 2.11.1 and 2.10.16 servers with
-  silent output, not on a sound card. 2.11 accepts this client through its
+  silent output, and by ear on a PipeWire laptop. 2.11 accepts this client through its
   **Allow older Sendspin devices and apps** setting, which is on by default.
+
+### Dependencies
+
+- Update `zbus` to 6.6.0.
 
 ## 1.2.1 — 2026-12-09
 

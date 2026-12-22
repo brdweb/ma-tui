@@ -315,10 +315,10 @@ synthetic playback into ALSA null, progress, volume events and queue clearing
 against a disposable real 2.10.5 server. With Sendspin 0.4.0, local playback
 passed registration, stream start, monitored non-silent output, seek, pause and
 resume, volume and mute events, a track change and reconnect after a dropped
-socket against disposable 2.11.1 and 2.10.16 servers. Null output does not prove audible
-playback; desktop/physical-output qualification remains required before
-publication. Not every device, provider, acoustic latency or multi-room setup
-has been tested.
+socket against disposable 2.11.1 and 2.10.16 servers. Null output does not prove
+audible playback, so the maintainer also ran the 1.3.0 code on a PipeWire laptop
+with real sound before release and reported it working. Not every device,
+provider, acoustic latency or multi-room setup has been tested.
 
 State arrives on Music Assistant's event stream, with polling as a fallback; very
 large queues still cost extra requests when their contents change, and the
