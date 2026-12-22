@@ -68,7 +68,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     )
                 body = [{"name":"Fixture playlist","item_id":"playlist1","provider":"library","media_type":"playlist","uri":"library://playlist/playlist1"}]
         elif cmd == "music/playlists/playlist_tracks":
-            assert req["args"] == {"item_id":"playlist1","provider_instance_id_or_domain":"library"}
+            assert req["args"] == {"item_id":"playlist1","provider_instance_id_or_domain":"library","limit":0}
             body = [{"name":"Browse fixture track","uri":"library://track/browsed","media_type":"track"}]
         elif cmd == "music/playlists/add_playlist_tracks":
             assert req["args"] == {"db_playlist_id":"pl9","uris":["library://track/browsed"]}
