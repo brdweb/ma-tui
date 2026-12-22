@@ -1359,10 +1359,23 @@ fn an_album_or_playlist_plays_from_the_highlighted_track() {
 
         press(&mut app, KeyCode::Enter);
         let entries = &app.menu.as_ref().unwrap().entries;
-        assert_eq!(entries[0].label, "Play now (replace queue)");
-        assert_eq!(entries[1].label, "Play from here (replace queue)");
-        assert_eq!(entries[1].action, expected);
-        press(&mut app, KeyCode::Down);
+        // After the entries that were there before it, so none of them moves
+        // away from the keys people reach it by.
+        let labels: Vec<_> = entries[..5].iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Play now (replace queue)",
+                "Play next",
+                "Add to queue",
+                "Start radio",
+                "Play from here (replace queue)"
+            ]
+        );
+        assert_eq!(entries[4].action, expected);
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Down);
+        }
         assert_eq!(press(&mut app, KeyCode::Enter), expected);
 
         // The page keeps knowing its collection over a reload.
