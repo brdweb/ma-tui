@@ -1322,3 +1322,96 @@ fn episode_rows_show_season_and_episode_numbers() {
         );
     }
 }
+
+/// An open collection page holding `items`, reached as the user reaches it.
+fn open_collection(app: &mut App, kind: &str, items: Vec<Media>) {
+    let collection = Media::parse(
+        &json!({"name":"Fixture set","item_id":"7","provider":"library",
+                "media_type":kind,"uri":format!("library://{kind}/7")}),
+        "",
+    );
+    app.focus = Focus::Music;
+    app.music.page.items = vec![collection];
+    app.music.page.cursor = 0;
+    let Action::Browse { generation, .. } = press(app, KeyCode::Enter) else {
+        panic!("Enter opens the {kind}");
+    };
+    app.music.apply(generation, Ok((items, None)));
+}
+
+#[test]
+fn an_album_or_playlist_plays_from_the_highlighted_track() {
+    for kind in ["album", "playlist"] {
+        let mut app = connected();
+        open_collection(&mut app, kind, vec![named_track("1"), named_track("2")]);
+        press(&mut app, KeyCode::Down);
+        let expected = Action::PlayFrom {
+            collection: format!("library://{kind}/7"),
+            start: "library://track/2".into(),
+        };
+        assert!(expected.needs_player());
+        assert_eq!(press(&mut app, KeyCode::Char('H')), expected);
+
+        press(&mut app, KeyCode::Enter);
+        let entries = &app.menu.as_ref().unwrap().entries;
+        assert_eq!(entries[0].label, "Play now (replace queue)");
+        assert_eq!(entries[1].label, "Play from here (replace queue)");
+        assert_eq!(entries[1].action, expected);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(press(&mut app, KeyCode::Enter), expected);
+
+        // The page keeps knowing its collection over a reload.
+        let Action::Browse { generation, .. } = press(&mut app, KeyCode::Char('r')) else {
+            panic!("r reloads");
+        };
+        app.music
+            .apply(generation, Ok((vec![named_track("2")], None)));
+        assert_eq!(press(&mut app, KeyCode::Char('H')), expected);
+    }
+}
+
+#[test]
+fn playing_from_here_is_refused_where_nothing_defines_what_follows() {
+    // A listing that is no album or playlist.
+    let mut app = connected();
+    app.music.page.items = vec![named_track("1")];
+    assert_eq!(press(&mut app, KeyCode::Char('H')), Action::None);
+    assert_eq!(
+        app.status,
+        "Open an album or playlist to play from one of its tracks"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(!app
+        .menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .any(|entry| entry.label.starts_with("Play from here")));
+
+    // An unavailable track, which the server would leave out.
+    let mut app = connected();
+    let mut gone = named_track("1");
+    gone.available = false;
+    open_collection(&mut app, "album", vec![gone]);
+    assert_eq!(press(&mut app, KeyCode::Char('H')), Action::None);
+    assert_eq!(app.status, "This item is not available for playback");
+
+    // No speaker to play on.
+    app.players.clear();
+    assert_eq!(press(&mut app, KeyCode::Char('H')), Action::None);
+    assert_eq!(app.status, "Select an available speaker first");
+
+    // A search result says nothing about the page behind it.
+    let mut app = connected();
+    open_collection(&mut app, "album", vec![named_track("1")]);
+    app.focus = Focus::Search;
+    ma_tui::music::choose(&mut app, &named_track("1"));
+    assert!(!app
+        .menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .any(|entry| entry.label.starts_with("Play from here")));
+}

@@ -506,6 +506,19 @@ computed at word boundaries as the paragraph wraps.
 Sources: `MediaItemMetadata` in music-assistant/models 1.1.205 and
 `helpers/podcast_parsers.py` at server tag 2.10.9.
 
+## Play from here (2026-12-22, against 2.10.16 and 2.11.1)
+
+An album or playlist page keeps the URI of the item it was opened from, and only
+such a page offers to play from one of its tracks. The request is
+`player_queues/play_media` with that URI as `media`, the track's URI as
+`start_item` and `option: "replace"`. The server walks the collection in its own
+order, starts at the first match and leaves out what comes before it, so a track
+that occurs twice in a playlist starts at its first occurrence. Unavailable
+tracks are left out by the server and are not offered as a start.
+
+Source: `get_album_tracks` and `get_playlist_tracks` in
+`controllers/player_queues/media_resolver.py`, server tag 2.11.1.
+
 ## Transcripts (2026-11-12, against 2.11.0b8)
 
 From 2.11.0b3, an episode's `metadata.has_transcript` says whether

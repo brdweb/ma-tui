@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Music
+
+- Play an album or playlist from any of its tracks: **H** on the highlighted
+  track, or **Play from here** in its menu, replaces the queue with that track
+  and everything after it.
+
 ### Local audio
 
 - Recognise MA-TUI's own speaker on Music Assistant 2.11. Stable 2.11 gives

@@ -697,3 +697,35 @@ async fn playing_from_a_chapter_replaces_the_queue_with_start_item() {
     controller.shutdown().await;
     server.abort();
 }
+
+/// The server finds the track in the album or playlist by its URI.
+#[tokio::test]
+async fn playing_from_a_track_replaces_the_queue_with_its_collection() {
+    use serde_json::json;
+    let (mut controller, mut received, server) = queue_fixture(json!([])).await;
+    controller
+        .requests
+        .send(Request::new(
+            Some("selected-member".into()),
+            Action::PlayFrom {
+                collection: "library://album/7".into(),
+                start: "library://track/2".into(),
+            },
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        queue_notice(&mut controller).await,
+        "Command accepted; refreshing state"
+    );
+    let calls = queue_calls(&mut received);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1]["command"], "player_queues/play_media");
+    assert_eq!(
+        calls[1]["args"],
+        json!({"queue_id":"selected-queue","media":"library://album/7",
+               "option":"replace","start_item":"library://track/2"})
+    );
+    controller.shutdown().await;
+    server.abort();
+}

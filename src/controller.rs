@@ -514,6 +514,9 @@ async fn execute(api: &ApiClient, request: Request) -> anyhow::Result<Option<&'s
                     api.enqueue_uris(&player, &uris).await?;
                 }
                 Action::PlayNext(uri) => api.play_next_uri(&player, &uri).await?,
+                Action::PlayFrom { collection, start } => {
+                    api.play_from(&player, &collection, &start).await?
+                }
                 Action::PlayChapter { uri, chapter } => {
                     api.play_chapter(&player, &uri, chapter).await?
                 }

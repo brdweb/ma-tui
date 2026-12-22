@@ -457,12 +457,35 @@ pub fn demo_listing(target: &Target) -> Vec<Media> {
 #[derive(Clone)]
 pub struct Page {
     pub target: Target,
+    /// The URI of the item this page was opened from, empty for a page that
+    /// is not one item.
+    pub uri: String,
     pub title: String,
     pub items: Vec<Media>,
     pub cursor: usize,
     /// URI-keyed selection follows this page into history, not the cursor.
     pub selected: HashSet<String>,
     pub next: Option<Target>,
+}
+impl Page {
+    /// Whether this page lists one album or playlist, in its own order.
+    pub fn is_ordered_collection(&self) -> bool {
+        !self.uri.is_empty()
+            && matches!(self.target, Target::Album { .. } | Target::Playlist { .. })
+    }
+
+    /// Play this album or playlist from one of its items to the end.
+    fn play_from(&self, media: &Media) -> Option<Action> {
+        (self.is_ordered_collection()
+            && media.available
+            && media.playable
+            && !media.uri.is_empty()
+            && self.items.contains(media))
+        .then(|| Action::PlayFrom {
+            collection: self.uri.clone(),
+            start: media.uri.clone(),
+        })
+    }
 }
 impl Default for Page {
     fn default() -> Self {
@@ -549,6 +572,7 @@ impl Default for Page {
         ));
         Self {
             target: Target::Home,
+            uri: String::new(),
             title: "Music library".into(),
             items,
             cursor: 0,
@@ -602,6 +626,12 @@ impl Browser {
         self.refreshed = Some(now);
         Some(self.reload())
     }
+    /// Open what an item leads to, remembering which item it was.
+    pub fn open(&mut self, target: Target, media: &Media) -> Action {
+        let action = self.navigate(target, media.title.clone());
+        self.page.uri = media.uri.clone();
+        action
+    }
     pub fn navigate(&mut self, target: Target, title: String) -> Action {
         if self.history.len() == 32 {
             self.history.remove(0);
@@ -609,6 +639,7 @@ impl Browser {
         self.history.push(self.page.clone());
         self.page = Page {
             target,
+            uri: String::new(),
             title,
             items: vec![],
             cursor: 0,
@@ -620,8 +651,10 @@ impl Browser {
     /// Replace the visible page when its listing controls change, not its path.
     pub fn replace(&mut self, target: Target) -> Action {
         let title = std::mem::take(&mut self.page.title);
+        let uri = std::mem::take(&mut self.page.uri);
         self.page = Page {
             target,
+            uri,
             title,
             items: vec![],
             cursor: 0,
@@ -989,6 +1022,21 @@ pub fn choose(app: &mut App, media: &Media) -> Action {
                 action,
             }),
         );
+        // Only from the album's or playlist's own page: a search result says
+        // nothing about what should follow it.
+        if let Some(action) = (app.focus == Focus::Music)
+            .then(|| app.music.page.play_from(media))
+            .flatten()
+        {
+            entries.insert(
+                1,
+                crate::controls::Entry {
+                    section: "Play this item",
+                    label: "Play from here (replace queue)".into(),
+                    action,
+                },
+            );
+        }
         // Only a book: MA 2.10.9 ignores a chapter `start_item` for an episode.
         if media.kind == "audiobook" && !media.uri.is_empty() {
             entries.push(crate::controls::Entry {
@@ -1347,6 +1395,29 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
                 ))
             }
         }
+        KeyCode::Char('H') => {
+            if app.music.loading {
+                return Some(Action::None);
+            }
+            if !queue_player_available(app) {
+                app.status = "Select an available speaker first".into();
+                return Some(Action::None);
+            }
+            let page = &app.music.page;
+            let action = page
+                .items
+                .get(page.cursor)
+                .and_then(|media| page.play_from(media));
+            Some(action.unwrap_or_else(|| {
+                app.status = if app.music.page.is_ordered_collection() {
+                    "This item is not available for playback"
+                } else {
+                    "Open an album or playlist to play from one of its tracks"
+                }
+                .into();
+                Action::None
+            }))
+        }
         KeyCode::Enter | KeyCode::Char('P') | KeyCode::Char('a') | KeyCode::Char('N') => {
             if app.music.loading {
                 return Some(Action::None);
@@ -1356,7 +1427,7 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
             };
             if key.code == KeyCode::Enter {
                 if let Some(target) = media.open.clone() {
-                    return Some(app.music.navigate(target, media.title));
+                    return Some(app.music.open(target, &media));
                 }
             }
             if matches!(key.code, KeyCode::Enter | KeyCode::Char('P')) {

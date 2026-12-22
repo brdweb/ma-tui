@@ -131,7 +131,8 @@ Select a speaker with Enter, then browse the **Music** pane. Home opens with
 played**, favorite tracks, albums, artists, playlists and radio, then the
 libraries and provider browsing. Enter opens a collection or folder; on a track it
 offers **Play now (replace queue)**, **Play next**, or **Add to queue**, naming the
-destination speaker. Its **Start radio** entry replaces the queue with a radio
+destination speaker. Inside an album or playlist it also offers **Play from here
+(replace queue)**, which plays the rest of it too. Its **Start radio** entry replaces the queue with a radio
 playlist. Its Library section adds or removes favourites, adds a provider item to
 the library, and opens **Add to playlist…** for editable playlists. Press **P** on
 an item to open its full playback menu, including album, playlist and podcast
@@ -154,6 +155,7 @@ playback.
 | b / F3 | Open music browser |
 | Enter in music/search | Open a collection/folder, or open a playable item's menu |
 | P in music/search | Open the full playback menu for the highlighted item |
+| H in an album or playlist | Replace the queue with it, starting at the highlighted track |
 | f in music/search | Toggle favourite on the highlighted item |
 | i in music/search | Details of a podcast, episode or audiobook: show notes, date, people, links; Esc closes |
 | t in details | Read the episode's transcript, when the server has one (Music Assistant 2.11); t again returns to the details |

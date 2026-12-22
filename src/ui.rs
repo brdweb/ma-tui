@@ -41,6 +41,11 @@ pub enum Action {
     /// Read one folder and append its immediate playable children.
     EnqueueFolder(crate::music::Target),
     PlayNext(String),
+    /// Replace the queue with an album or playlist, starting at one of its items.
+    PlayFrom {
+        collection: String,
+        start: String,
+    },
     /// Mark a library item played or unplayed. Carries the item's identity
     /// because Music Assistant names the item itself, not a URI. This is a
     /// library edit, so it needs no speaker.
@@ -371,7 +376,7 @@ impl App {
                     if let Some(target) = media.open.clone() {
                         self.focus = Focus::Music;
                         self.content = Focus::Music;
-                        return self.music.navigate(target, media.title);
+                        return self.music.open(target, &media);
                     }
                 }
                 if matches!(key.code, KeyCode::Enter | KeyCode::Char('P')) {
@@ -997,6 +1002,9 @@ fn hints(app: &App) -> &'static str {
         }
         Focus::Music if matches!(&app.music.page.target, crate::music::Target::Podcast { .. }) => {
             "Enter open/play menu · P playback menu · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · Esc back · r reload · [/] previous/next page · / search · Tab change pane"
+        }
+        Focus::Music if app.music.page.is_ordered_collection() => {
+            "Enter open/play menu · P playback menu · H play from here · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"
         }
         Focus::Music => {
             "Enter open/play menu · P playback menu · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"

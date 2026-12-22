@@ -377,6 +377,13 @@ impl ApiClient {
     /// The server matches `start_item` against each chapter's `position`
     /// (`get_audiobook_resume_point`, server 2.10.9), as a string.
     pub async fn play_chapter(&self, player_id: &str, uri: &str, chapter: u64) -> Result<()> {
+        self.play_from(player_id, uri, &chapter.to_string()).await
+    }
+
+    /// Replace the queue with a collection and start at one of its items. For
+    /// an album or playlist the server matches `start_item` against each item's
+    /// URI, starts at the first match and leaves out what comes before it.
+    pub async fn play_from(&self, player_id: &str, uri: &str, start_item: &str) -> Result<()> {
         let q = self.active_queue(player_id).await?;
         self.command(
             "player_queues/play_media",
@@ -384,7 +391,7 @@ impl ApiClient {
                 "queue_id":text(&q,"queue_id"),
                 "media":uri,
                 "option":"replace",
-                "start_item":chapter.to_string(),
+                "start_item":start_item,
             }),
         )
         .await?;
