@@ -43,6 +43,20 @@ jobs:
       - name: Test
         run: cargo test --locked --all-targets
 
+      # The tests above built this debug executable. The fixtures use local
+      # servers, synthetic credentials and a pseudo-terminal, and open no audio.
+      - name: Terminal smoke tests
+        timeout-minutes: 5
+        run: |
+          python3 -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install --quiet --require-hashes -r tests/requirements-smoke.txt
+          smoke() { echo "::group::$*"; setsid -w "$RUNNER_TEMP/smoke/bin/python" "tests/$1" target/debug/ma-tui "${@:2}"; echo "::endgroup::"; }
+          smoke terminal_smoke.py
+          smoke terminal_smoke.py sigterm
+          smoke connected_smoke.py
+          smoke settings_smoke.py
+          smoke settings_smoke.py token
+
       - name: Test release build input validation
         run: python3 tests/packaging_build_input.py
 

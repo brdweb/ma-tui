@@ -50,7 +50,8 @@ PTY smoke tests run the actual executable and verify terminal restoration.
 Ratatui redraws changed cells, so raw output does not necessarily contain a
 contiguous search query/status string: decode the VT stream with pyte and assert
 on its screen, rather than searching the raw byte history. Tests use `uv run
---with pyte python ...`; Python is not a runtime dependency of MA-TUI.
+--with pyte python ...`; Python is not a runtime dependency of MA-TUI. CI runs them
+on the debug executable, with the packages pinned in `tests/requirements-smoke.txt`.
 
 A successful localhost fixture exchange is not proof of live MA compatibility.
 For stable qualification, validate actual MA 2.11.1 authentication, player registration,

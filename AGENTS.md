@@ -43,9 +43,9 @@ cargo install cargo-audit --version 0.22.2 --locked
 cargo audit --file Cargo.lock
 ```
 
-`python3 tests/packaging_build_input.py` is the only Python test CI runs. It is a `unittest` module. Arch staging, Flatpak build/verify, and `python3 packaging/release.py` are release steps in `docs/releasing.md`, not CI jobs.
+`python3 tests/packaging_build_input.py` is a `unittest` module. Arch staging, Flatpak build/verify, and `python3 packaging/release.py` are release steps in `docs/releasing.md`, not CI jobs.
 
-README.md documents three PTY smokes that CI does not run. After `cargo build --release --locked`, use them when terminal behavior matters:
+The Rust quality gates job also runs the PTY smokes, `tests/terminal_smoke.py` (also with `sigterm`), `tests/connected_smoke.py` and `tests/settings_smoke.py` (also with `token`), on the debug executable, with the packages pinned in `tests/requirements-smoke.txt`. Run them locally before opening a PR that changes terminal behavior; after `cargo build --release --locked`:
 
 ```sh
 uv run --with pyte python tests/terminal_smoke.py target/release/ma-tui
