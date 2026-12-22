@@ -1022,21 +1022,6 @@ pub fn choose(app: &mut App, media: &Media) -> Action {
                 action,
             }),
         );
-        // Only from the album's or playlist's own page: a search result says
-        // nothing about what should follow it.
-        if let Some(action) = (app.focus == Focus::Music)
-            .then(|| app.music.page.play_from(media))
-            .flatten()
-        {
-            entries.insert(
-                1,
-                crate::controls::Entry {
-                    section: "Play this item",
-                    label: "Play from here (replace queue)".into(),
-                    action,
-                },
-            );
-        }
         // Only a book: MA 2.10.9 ignores a chapter `start_item` for an episode.
         if media.kind == "audiobook" && !media.uri.is_empty() {
             entries.push(crate::controls::Entry {
@@ -1055,6 +1040,18 @@ pub fn choose(app: &mut App, media: &Media) -> Action {
                 section: "Play this item",
                 label: "Start radio".into(),
                 action: Action::StartRadio(media.uri.clone()),
+            });
+        }
+        // Only from the album's or playlist's own page: a search result says
+        // nothing about what should follow it. Last, so it moves no other entry.
+        if let Some(action) = (app.focus == Focus::Music)
+            .then(|| app.music.page.play_from(media))
+            .flatten()
+        {
+            entries.push(crate::controls::Entry {
+                section: "Play this item",
+                label: "Play from here (replace queue)".into(),
+                action,
             });
         }
     }
