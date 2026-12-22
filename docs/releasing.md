@@ -124,8 +124,7 @@ regeneration and upstream build/report verification are mandatory release steps.
 - Published [v1.3.0](https://github.com/brdweb/ma-tui/releases/tag/v1.3.0)
   as stable/latest at `2026-12-22T20:41:41Z`, with six assets: native archive,
   source archive, Arch package, Flatpak bundle, `BUILDINFO.json` and
-  `SHA256SUMS`. The maintainer asked for the release. The Omapak update was not
-  part of that request and has not been submitted.
+  `SHA256SUMS`. The maintainer authorized publication and the Omapak update.
 - The annotated tag resolves to `9c43f6170df70193544cdc5b3842bc45ebe9094e`,
   source tree `53273e34c54bb835ae8ab0cf332580abbfc77ea8`, `Cargo.lock` SHA-256
   `f97ab587b72de972a3d54b485106ba1c09af75ed7611ba80c2745a97705e04b4`.
@@ -147,6 +146,13 @@ regeneration and upstream build/report verification are mandatory release steps.
   entry passed, the native and Arch executables matched the CI hash, the source
   archive's `Cargo.lock` matched, and the downloaded executable reported
   `ma-tui 1.3.0` and rendered its demo.
+- Omapak: [outcrop-labs/omapak#319](https://github.com/outcrop-labs/omapak/pull/319)
+  pins `v1.3.0` and that commit, with `cargo-sources.json` regenerated from the
+  tag's lockfile (389 external crates.io packages). It replaces the unmerged
+  1.2.1 update (#317 there), which was closed. A fresh offline build from only
+  those vendored sources (`rustc 1.99.1`, isolated `CARGO_HOME`) succeeded and
+  ran its demo. An Omapak maintainer still has to merge the PR, so the catalog
+  update is not yet published; see the PR for its build and judge results.
 - Limits as in the release notes: real sound was tried on one PipeWire laptop
   with the build before the version change, not with these final packages.
   Packages are unsigned and `BUILDINFO.json` is not a reproducible-build
