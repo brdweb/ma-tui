@@ -7,6 +7,9 @@
 - Play an album or playlist from any of its tracks: **H** on the highlighted
   track, or **Play from here** in its menu, replaces the queue with that track
   and everything after it.
+- **L** shows the playing track's lyrics, and **Lyrics** in a track's menu shows
+  that track's. Timed lyrics follow playback line by line. MA-TUI asks Music
+  Assistant for them only when you open them.
 
 ### Sleep timer
 

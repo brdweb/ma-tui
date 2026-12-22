@@ -153,6 +153,22 @@ async fn main() -> Result<()> {
                             result: Ok(item),
                         },
                     );
+                } else if let ui::Action::LoadLyrics { uri, .. } = action {
+                    // Written for the demo; the sample track is at 1:12.
+                    let lrc = "[00:40.00]This line was written for a demo\n\
+                        [00:55.00]No server sent it, and no one sang it\n\
+                        [01:10.00]The marker shows the line being played\n\
+                        [01:25.00]Then moves on when the next one starts\n\
+                        [01:40.00]\n[02:10.00]A gap like that one marks no line";
+                    ma_tui::presentation::apply(
+                        app,
+                        ma_tui::controller::Update::Transcript {
+                            uri,
+                            result: Ok(ma_tui::lyrics::as_transcript(&serde_json::json!([
+                                null, lrc
+                            ]))),
+                        },
+                    );
                 } else if let ui::Action::LoadChapters { uri } = action {
                     // Fictional chapters, so the picker can be seen offline.
                     let chapters = demo_chapters(&["Opening", "Theme", "Bridge", "Coda"]);

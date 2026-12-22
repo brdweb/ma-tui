@@ -192,7 +192,6 @@ impl ApiClient {
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(std::time::Duration::from_secs(3))
-                .timeout(std::time::Duration::from_secs(10))
                 .build()
                 .map_err(|_| anyhow!("Unable to initialize HTTP client"))?,
             endpoint,
@@ -201,9 +200,19 @@ impl ApiClient {
         })
     }
     pub(crate) async fn command(&self, command: &str, args: Value) -> Result<Value> {
+        self.command_within(command, args, std::time::Duration::from_secs(10))
+            .await
+    }
+    async fn command_within(
+        &self,
+        command: &str,
+        args: Value,
+        limit: std::time::Duration,
+    ) -> Result<Value> {
         let response = self
             .http
             .post(self.endpoint.clone())
+            .timeout(limit)
             .bearer_auth(&self.token)
             .json(&json!({"message_id":"ma-tui", "command":command,"args":args}))
             .send()
@@ -481,6 +490,21 @@ impl ApiClient {
         }
         self.command("music/item_by_uri", json!({ "uri": uri }))
             .await
+    }
+
+    /// A track's lyrics in the shape of a transcript, `[text, cues]`.
+    ///
+    /// The server looks them up from the whole track, not from its URI, and
+    /// may ask lyrics providers one after another before it answers.
+    pub async fn lyrics(&self, uri: &str) -> Result<Value> {
+        let track = self.item(uri).await?;
+        self.command_within(
+            "metadata/get_track_lyrics",
+            json!({ "track": track }),
+            std::time::Duration::from_secs(30),
+        )
+        .await
+        .map(|answer| crate::lyrics::as_transcript(&answer))
     }
 
     // `music/item_by_uri` calls `get_item` (music.py:1088-1099), whose

@@ -598,7 +598,12 @@ fn favorites_keep_library_identity_and_open_without_a_speaker() {
         .collect();
     assert_eq!(
         labels,
-        vec!["Add to favourites", "Add to library", "Add to playlist…"]
+        vec![
+            "Add to favourites",
+            "Add to library",
+            "Add to playlist…",
+            "Lyrics"
+        ]
     );
 }
 

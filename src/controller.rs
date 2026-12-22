@@ -50,7 +50,8 @@ pub enum Update {
         uri: String,
         result: Result<serde_json::Value, String>,
     },
-    /// An episode's transcript, answering LoadTranscript for `uri`.
+    /// An episode's transcript or a track's lyrics, answering LoadTranscript or
+    /// LoadLyrics for `uri`.
     Transcript {
         uri: String,
         result: Result<serde_json::Value, String>,
@@ -281,6 +282,7 @@ impl Controller {
                                     | Action::LoadChapters { .. }
                                     | Action::LoadDetails { .. }
                                     | Action::LoadTranscript { .. }
+                                    | Action::LoadLyrics { .. }
                             )
                         {
                             let _ = tx.send(Update::Notice("Command expired; press the key again".into())).await;
@@ -323,6 +325,14 @@ impl Controller {
                                     )
                                     .await
                                     .map_err(|e| e.to_string());
+                                let _ = tx.send(Update::Transcript { uri, result }).await;
+                            }));
+                            continue;
+                        }
+                        if let Action::LoadLyrics { uri, .. } = command.action {
+                            let (api, tx) = (api.clone(), tx.clone());
+                            playlists.replace(tokio::spawn(async move {
+                                let result = api.lyrics(&uri).await.map_err(|e| e.to_string());
                                 let _ = tx.send(Update::Transcript { uri, result }).await;
                             }));
                             continue;

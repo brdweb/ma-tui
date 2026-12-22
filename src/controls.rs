@@ -839,6 +839,9 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
             if let Action::LoadDetails { uri, title } = &action {
                 app.details = Some(crate::details::Details::loading(uri, title));
             }
+            if let Action::LoadLyrics { uri, title } = &action {
+                app.details = Some(crate::details::Details::lyrics(uri, title));
+            }
             if let Action::LoadChapters { uri } = &action {
                 app.chapter_picker = Some(uri.clone());
             }

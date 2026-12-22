@@ -136,7 +136,8 @@ destination speaker. Inside an album or playlist it also offers **Play from here
 playlist. Its Library section adds or removes favourites, adds a provider item to
 the library, and opens **Add to playlist…** for editable playlists. Press **P** on
 an item to open its full playback menu, including album, playlist and podcast
-operations or marking an episode or audiobook played. Browsing does not start
+operations or marking an episode or audiobook played. A track's menu also opens
+its **Lyrics**. Browsing does not start
 playback.
 
 | Key | Action |
@@ -160,6 +161,7 @@ playback.
 | i in music/search | Details of a podcast, episode or audiobook: show notes, date, people, links; Esc closes |
 | t in details | Read the episode's transcript, when the server has one (Music Assistant 2.11); t again returns to the details |
 | End in a transcript | While that episode plays, follow playback again after scrolling by hand |
+| L | Lyrics of the playing track; timed lyrics follow playback until you scroll, and End follows again |
 | F | Toggle favourite on the now-playing item |
 | x in music/search | Select or deselect an available, playable track |
 | A in music/search | Choose Replace queue or Add to queue for selected tracks in displayed order |

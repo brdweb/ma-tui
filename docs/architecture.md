@@ -506,6 +506,30 @@ computed at word boundaries as the paragraph wraps.
 Sources: `MediaItemMetadata` in music-assistant/models 1.1.205 and
 `helpers/podcast_parsers.py` at server tag 2.10.9.
 
+## Lyrics (2026-12-22, against 2.10.16 and 2.11.1)
+
+`metadata/get_track_lyrics(track)` takes the whole track object, not a URI, so
+MA-TUI reads `music/item_by_uri` first and passes the answer on. It returns
+`[text, lrc]`; `[null, null]` means none were found, which the pane tells apart
+from a failed request. The server may ask lyrics providers one after another,
+so this request may take 30 seconds where others get 10. It is sent only when
+the user opens the lyrics.
+
+`lyrics::as_transcript` turns the answer into a transcript's `[text, cues]`, so
+cleaning, size limits and following playback are shared with transcripts. The
+LRC reader accepts `mm:ss`, `mm:ss.xx` and `mm:ss:xx`, and several timestamps
+on one line. It skips tags such as `[ar:…]` and drops the `<mm:ss.xx>` marks
+before words. A timestamp without words ends the line before it, and a line
+without a timestamp continues the one before it. 2.11 already normalises LRC,
+2.10 sends it as it is. `[offset:…]` is ignored, as 2.11 does.
+
+Lines are followed only while the track shown is the queue's current item,
+compared by URI. A row from a provider folder and the same track played from the
+library have different URIs, so that pane shows the lyrics without following.
+
+Sources: `controllers/metadata/controller.py` at server tags 2.11.1 and 2.10.9,
+and `helpers/lyrics.py` at 2.11.1.
+
 ## Sleep timer (2026-12-22, against 2.10.16 and 2.11.1)
 
 The server owns the timer and stops playback; MA-TUI keeps none of its own. Both

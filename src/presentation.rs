@@ -580,6 +580,13 @@ pub fn not_sent(app: &mut App, action: &Action) {
                 ));
             }
         }
+        Action::LoadLyrics { uri, .. } => {
+            if let Some(details) = app.details.as_mut().filter(|d| d.uri == *uri) {
+                details.transcript = Some(crate::transcript::Transcript::Failed(
+                    "Busy: close and try again".into(),
+                ));
+            }
+        }
         _ => {}
     }
 }

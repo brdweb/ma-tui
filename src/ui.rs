@@ -93,6 +93,11 @@ pub enum Action {
         item_id: String,
         provider: String,
     },
+    /// Read a track's lyrics for the open details pane.
+    LoadLyrics {
+        uri: String,
+        title: String,
+    },
     /// Read an audiobook's chapters, for the chapter picker.
     LoadChapters {
         uri: String,
@@ -120,6 +125,7 @@ impl Action {
                 | Action::LoadChapters { .. }
                 | Action::LoadDetails { .. }
                 | Action::LoadTranscript { .. }
+                | Action::LoadLyrics { .. }
         )
     }
 }
@@ -596,6 +602,7 @@ impl App {
                 };
                 self.queue_mode("repeat", serde_json::json!({ "repeat_mode": next }))
             }
+            KeyCode::Char('L') => crate::lyrics::open_playing(self),
             KeyCode::Char('m') => {
                 let muted = self
                     .players
@@ -1027,9 +1034,9 @@ fn hints(app: &App) -> &'static str {
     }
 }
 
-const TRANSPORT_HINTS: &str = "Space/p pause/resume · </> previous/next · s stop · +/- volume · m mute · z shuffle · l repeat · ? controls";
+const TRANSPORT_HINTS: &str = "Space/p pause/resume · </> previous/next · s stop · +/- volume · m mute · z shuffle · l repeat · L lyrics · ? controls";
 /// The same keys while the playing item has chapters to move between.
-const CHAPTER_HINTS: &str = "Space/p pause/resume · </> previous/next · (/) chapter · s stop · +/- volume · m mute · z shuffle · l repeat · ? controls";
+const CHAPTER_HINTS: &str = "Space/p pause/resume · </> previous/next · (/) chapter · s stop · +/- volume · m mute · z shuffle · l repeat · L lyrics · ? controls";
 
 /// Wrap only between labels: splitting a shortcut from its operation leaves
 /// the exact orphan abbreviations these hints are meant to replace.

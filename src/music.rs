@@ -1120,6 +1120,16 @@ pub fn choose(app: &mut App, media: &Media) -> Action {
             },
         });
     }
+    if media.kind == "track" && !media.uri.is_empty() {
+        entries.push(crate::controls::Entry {
+            section: "About",
+            label: "Lyrics".into(),
+            action: Action::LoadLyrics {
+                uri: media.uri.clone(),
+                title: media.title.clone(),
+            },
+        });
+    }
     if entries.is_empty() {
         app.status = if player.is_none() {
             "Select a speaker in Players first, then choose music".into()

@@ -10,6 +10,7 @@ pub mod controls;
 pub mod credentials;
 pub mod details;
 pub mod events;
+pub mod lyrics;
 pub mod mpris;
 pub mod music;
 pub mod presentation;

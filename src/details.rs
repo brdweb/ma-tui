@@ -1,4 +1,5 @@
-//! Show notes and facts about a podcast, episode or audiobook.
+//! Show notes and facts about a podcast, episode or audiobook, and a track's
+//! lyrics.
 //!
 //! The pane replaces the browser column, like the controls menu, and takes the
 //! keys while it is open. Rows are slim summaries that keep no description, so
@@ -45,6 +46,9 @@ pub struct Details {
     pub transcript: Option<crate::transcript::Transcript>,
     /// Whether the transcript is shown in place of the details.
     pub showing_transcript: bool,
+    /// Whether this is a track's lyrics, which are shown as a transcript with
+    /// no details behind it.
+    pub lyrics: bool,
     /// The transcript's timed cues, empty when it has none.
     pub cues: Vec<crate::transcript::Cue>,
     /// Whether cues were left out or shortened to stay within the limits.
@@ -62,6 +66,19 @@ impl Details {
             title: title.into(),
             loading: true,
             following: true,
+            ..Self::default()
+        }
+    }
+
+    /// A track's lyrics as they open, before the answer arrives.
+    pub fn lyrics(uri: &str, title: &str) -> Self {
+        Self {
+            uri: uri.into(),
+            title: title.into(),
+            following: true,
+            lyrics: true,
+            showing_transcript: true,
+            transcript: Some(crate::transcript::Transcript::Loading),
             ..Self::default()
         }
     }
@@ -210,6 +227,10 @@ fn capped(value: String) -> String {
 
 /// Keys while the pane is open: scroll, or close it.
 pub fn key(app: &mut App, key: KeyEvent) -> Action {
+    // The next track's lyrics are one key away once it has started.
+    if key.code == KeyCode::Char('L') && app.details.as_ref().is_some_and(|d| d.lyrics) {
+        return crate::lyrics::open_playing(app);
+    }
     let Some(details) = &mut app.details else {
         return Action::None;
     };
@@ -239,7 +260,7 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
             details.scroll = 0
         }
         KeyCode::End => details.following = true,
-        KeyCode::Char('t') => {
+        KeyCode::Char('t') if !details.lyrics => {
             let Some((item_id, provider)) = details.transcript_source.clone() else {
                 app.status = "No transcript for this item".into();
                 return Action::None;
@@ -352,18 +373,24 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             Some(crate::transcript::Transcript::Text { .. })
         );
     let position = position.filter(|_| live);
-    let label = match (details.showing_transcript, position.is_some()) {
-        (true, true) => "DETAILS · TRANSCRIPT · LIVE",
-        (true, false) => "DETAILS · TRANSCRIPT",
+    let label = match (
+        details.lyrics,
+        details.showing_transcript,
+        position.is_some(),
+    ) {
+        (true, _, true) => "LYRICS · LIVE",
+        (true, _, false) => "LYRICS",
+        (_, true, true) => "DETAILS · TRANSCRIPT · LIVE",
+        (_, true, false) => "DETAILS · TRANSCRIPT",
         _ => "DETAILS",
     };
     let area = crate::ui::heading(frame, area, palette, label, true);
     // While following, a fixed row under the hints names who is speaking.
-    let speaking = Constraint::Length(u16::from(position.is_some()));
+    let speaking = Constraint::Length(u16::from(position.is_some() && !details.lyrics));
     let parts = Layout::vertical([Constraint::Length(1), speaking, Constraint::Min(1)]).split(area);
     let rows = [parts[0], parts[2]];
     let dim = Style::default().fg(palette.secondary);
-    if let Some(position) = position {
+    if let Some(position) = position.filter(|_| !details.lyrics) {
         let speaker = crate::transcript::current(&details.cues, position)
             .map(|index| details.cues[index].speaker.clone())
             .filter(|speaker| !speaker.is_empty());
@@ -379,7 +406,13 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         );
     }
     frame.render_widget(
-        Paragraph::new(if position.is_some() && details.following {
+        Paragraph::new(if details.lyrics {
+            match position {
+                Some(_) if details.following => "following playback · ↑↓ read freely · Esc returns",
+                Some(_) => "↑↓ scroll · End follow playback · Esc returns",
+                None => "↑↓ scroll · L lyrics of the playing track · Esc returns",
+            }
+        } else if position.is_some() && details.following {
             "following playback · ↑↓ read freely · t details · Esc returns"
         } else if position.is_some() {
             "↑↓ scroll · End follow playback · t details · Esc returns"
@@ -409,17 +442,22 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     if details.showing_transcript {
         use crate::transcript::Transcript;
         lines.truncate(2);
+        let (name, missing) = if details.lyrics {
+            ("Lyrics", "No lyrics were found for this track")
+        } else {
+            ("Transcript", "This episode has no transcript")
+        };
         match &details.transcript {
             Some(Transcript::Text { body, truncated }) => {
                 // While following, the cues are shown, so their own cut counts.
                 let notice = match position {
                     Some(_) if details.cues_truncated => Some(format!(
-                        "Transcript shortened to its first {} characters or {} cues",
+                        "{name} shortened to its first {} characters or {} cues",
                         crate::transcript::LIMIT,
                         crate::transcript::MAX_CUES
                     )),
                     None if *truncated => Some(format!(
-                        "Transcript shortened to its first {} characters",
+                        "{name} shortened to its first {} characters",
                         crate::transcript::LIMIT
                     )),
                     _ => None,
@@ -435,14 +473,16 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                     None => lines.extend(body.lines().map(|text| Line::raw(text.to_owned()))),
                 }
             }
-            Some(Transcript::Missing) => {
-                lines.push(Line::styled("This episode has no transcript", dim))
+            Some(Transcript::Missing) => lines.push(Line::styled(missing, dim)),
+            Some(Transcript::Failed(error)) if details.lyrics => {
+                lines.push(Line::raw(format!("Could not load the lyrics: {error}")))
             }
             Some(Transcript::Failed(error)) => lines.push(Line::raw(format!(
                 "Could not load the transcript: {error} (press t twice to retry)"
             ))),
             Some(Transcript::Loading) | None => {
-                lines.push(Line::styled("Loading transcript…", dim))
+                let name = name.to_lowercase();
+                lines.push(Line::styled(format!("Loading {name}…"), dim))
             }
         }
     } else if details.loading {
