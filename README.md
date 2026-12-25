@@ -103,7 +103,8 @@ Non-secret settings live at `$XDG_CONFIG_HOME/ma-tui/config.toml` (mode 0600);
 an existing file. Keep `player_id` unchanged to retain the same Music Assistant
 speaker identity; `player_name` is what this computer advertises. `spectrum`
 (`braille` or `blocks`) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
-`off`) choose how the player draws. `mpris = true` enables desktop player integration;
+`off`) choose how the player draws; `key_hints` (`true` or `false`, also in F2
+settings) controls the bottom key hints. `mpris = true` enables desktop player integration;
 `notifications = true` enables track notifications. Configurations and keyring
 entries from the former `local-matui`/`matui` names are still read while no current
 one exists. Do not put tokens in TOML or Git; prefer HTTPS outside a trusted LAN.
@@ -125,8 +126,9 @@ as `FLAC 96 kHz 24-bit stereo` or `MP3 320 kbps`. Failed and reconnecting
 states show a short fixed connection/output reason, never raw server or driver
 diagnostics.
 The bottom two hint lines name the keys for the focused pane and the transport.
-Set `key_hints = false` to leave a single status line there instead; menus and
-text fields still name their keys, and **?** lists the playback controls.
+Set `key_hints = false` (or toggle **Show key hints** in F2 settings) to leave a
+single status line there instead; menus and text fields still name their keys,
+and **?** lists the playback controls.
 
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently

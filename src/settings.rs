@@ -66,10 +66,10 @@ impl Settings {
             return Action::None;
         }
         match key.code {
-            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 8,
-            KeyCode::BackTab | KeyCode::Up => self.field = (self.field + 7) % 8,
-            KeyCode::Enter if self.field == 7 => return Action::SaveSettings,
-            KeyCode::Enter => self.field = (self.field + 1) % 8,
+            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 9,
+            KeyCode::BackTab | KeyCode::Up => self.field = (self.field + 8) % 9,
+            KeyCode::Enter if self.field == 8 => return Action::SaveSettings,
+            KeyCode::Enter => self.field = (self.field + 1) % 9,
             KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if self.field == 5 => {
                 self.config.local_playback = !self.config.local_playback
             }
@@ -83,6 +83,9 @@ impl Settings {
                     None => self.devices.first().map(|d| d.0.clone()),
                     Some(i) => self.devices.get(i + 1).map(|d| d.0.clone()),
                 };
+            }
+            KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if self.field == 7 => {
+                self.config.key_hints = !self.config.key_hints
             }
             _ => {
                 let value = match self.field {
@@ -123,7 +126,7 @@ impl Settings {
         );
         let rows = Layout::vertical([
             Constraint::Length(3),
-            Constraint::Length(8),
+            Constraint::Length(9),
             Constraint::Min(1),
         ])
         .margin(1)
@@ -162,9 +165,13 @@ impl Settings {
                 }
             ),
             format!("Audio output: {device}"),
+            format!(
+                "Show key hints: {}",
+                if self.config.key_hints { "Yes" } else { "No" }
+            ),
             "[ Test connection and save login ]".to_owned(),
         ];
-        for (i, row) in Layout::vertical([Constraint::Length(1); 8])
+        for (i, row) in Layout::vertical([Constraint::Length(1); 9])
             .split(rows[1])
             .iter()
             .enumerate()

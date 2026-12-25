@@ -919,6 +919,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         ),
         area,
     );
+    app.scrolling = false;
+    app.artwork_area = None;
     if area.width < 50 || area.height < 16 {
         frame.render_widget(
             Paragraph::new("MA-TUI\nResize to 50 x 16\nq: quit")
@@ -927,8 +929,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    app.scrolling = false;
-    app.artwork_area = None;
     // Keep the queue and browser at least three rows tall. Full key labels wrap
     // at separators, while cramped terminals show a compact set of full labels.
     // The player carries the spectrum when this run has local audio.
@@ -941,7 +941,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         0
     };
     let message = message(app, area.width as usize);
-    let min_panes = 7 + message.lines().count() as u16 + (4 + strip).max(cover);
+    let message_rows = if app.key_hints { 2 } else { 1 };
+    let min_panes = 7 + message_rows + (4 + strip).max(cover);
     let key_hints = hint_rows(
         app,
         area.width as usize,
@@ -953,7 +954,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(1),
         Constraint::Min(3),
         Constraint::Length(1),
-        Constraint::Length(message.lines().count() as u16),
+        Constraint::Length(message_rows),
         Constraint::Length(key_hints.len() as u16),
     ])
     .split(area);
@@ -1038,8 +1039,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 fn message(app: &App, width: usize) -> String {
     const MORE: &str = "? controls";
     if app.editing {
-        let line = format!("Search: {}▏  [Enter: submit · Esc: cancel]", app.query);
-        return if app.key_hints { line + "\n " } else { line };
+        return format!("Search: {}▏  [Enter: submit · Esc: cancel]", app.query);
     }
     if app.key_hints {
         return format!("{}\n{}", app.status, app.audio_status);

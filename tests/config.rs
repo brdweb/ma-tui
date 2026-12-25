@@ -83,3 +83,14 @@ fn key_hints_are_shown_unless_turned_off() {
     let saved = toml::to_string_pretty(&cfg).unwrap();
     assert!(!config::Config::parse(&saved).unwrap().key_hints);
 }
+
+#[test]
+fn album_art_kitty_round_trips() {
+    let cfg = config::Config::parse("player_id = 'test'\nalbum_art = 'kitty'").unwrap();
+    assert_eq!(cfg.album_art, config::AlbumArt::Kitty);
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    assert_eq!(
+        config::Config::parse(&saved).unwrap().album_art,
+        config::AlbumArt::Kitty
+    );
+}

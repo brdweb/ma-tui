@@ -283,7 +283,7 @@ async fn main() -> Result<()> {
             print!("{}", art.kitty((columns * w, rows * h), columns, rows));
             println!("{}", "\n".repeat(rows as usize));
             println!("\nSixel (a square with four quadrants and a white diagonal):");
-            println!("{}", art.sixel(24 * w, 12 * h));
+            println!("{}", art.sixel(columns * w, rows * h));
         }
         println!("\nIf the square auto picks is missing, stretched or striped, set");
         println!("album_art = \"blocks\" and tell me which of those it was.");

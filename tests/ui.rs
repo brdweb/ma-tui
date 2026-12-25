@@ -1154,3 +1154,55 @@ fn the_bottom_is_one_status_line_without_key_hints() {
     let rows = screen(&mut app, 110, 30);
     assert!(rows.last().unwrap().contains("Esc cancel search"));
 }
+
+/// The bottom status area keeps its 1-row (`key_hints = false`) or 2-row
+/// (`key_hints = true`) height even if status or local-audio text is empty.
+#[test]
+fn the_status_area_keeps_its_height_when_lines_are_empty() {
+    let screen = |app: &mut ui::App, width: u16, height: u16| -> Vec<String> {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+        let cells = &terminal.backend().buffer().content;
+        cells
+            .chunks(width as usize)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    };
+
+    // With key_hints off and a filter active, an empty status must still keep
+    // its 1 status row between the rule and the filter hint line.
+    let mut compact = ui::App {
+        key_hints: false,
+        status: String::new(),
+        ..Default::default()
+    };
+    compact.music.filtering = true;
+    let rows = screen(&mut compact, 110, 30);
+    assert!(rows[rows.len() - 1].contains("Esc cancel filter"));
+    assert!(
+        rows[rows.len() - 3].starts_with('─'),
+        "rule should sit above 1 status row + 1 filter hint row"
+    );
+
+    // With key_hints on, an empty audio_status must still reserve 2 status rows
+    // so the layout does not jump compared to when audio_status is populated.
+    let mut populated = ui::App {
+        key_hints: true,
+        status: "Connected".into(),
+        audio_status: "Local audio · connected".into(),
+        ..Default::default()
+    };
+    let mut empty_audio = ui::App {
+        key_hints: true,
+        status: "Connected".into(),
+        audio_status: String::new(),
+        ..Default::default()
+    };
+    let rule_row = |rows: &[String]| rows.iter().rposition(|row| row.starts_with('─')).unwrap();
+    assert_eq!(
+        rule_row(&screen(&mut empty_audio, 110, 30)),
+        rule_row(&screen(&mut populated, 110, 30)),
+        "empty audio_status must not collapse the 2-row status area"
+    );
+}

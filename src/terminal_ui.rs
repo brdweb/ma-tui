@@ -8,10 +8,20 @@ use std::{
 };
 
 struct Restore;
+struct KittyCleanup(bool);
 struct SignalTask(tokio::task::JoinHandle<()>);
 impl Drop for SignalTask {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+impl Drop for KittyCleanup {
+    fn drop(&mut self) {
+        if self.0 {
+            let mut out = io::stdout();
+            let _ = io::Write::write_all(&mut out, artwork::kitty_delete().as_bytes());
+            let _ = io::Write::flush(&mut out);
+        }
     }
 }
 impl Drop for Restore {
@@ -63,6 +73,9 @@ pub fn run(
     });
     terminal::enable_raw_mode()?;
     let _restore = Restore;
+    // Declared after `_restore` so it drops first: the kitty image is deleted
+    // and flushed before leaving the alternate screen, even on early errors.
+    let mut kitty_cleanup = KittyCleanup(false);
     execute!(
         io::stdout(),
         terminal::EnterAlternateScreen,
@@ -153,6 +166,7 @@ pub fn run(
                     }
                 }
                 drawn_art = stamp;
+                kitty_cleanup.0 = drawn_art.is_some() && app.renderer == Renderer::Kitty;
             }
         }
         let interval = if animating {
@@ -191,9 +205,6 @@ pub fn run(
                 dispatch(&mut app, action);
             }
         }
-    }
-    if drawn_art.is_some() && app.renderer == Renderer::Kitty {
-        print!("{}", artwork::kitty_delete());
     }
     Ok(outcome)
 }
