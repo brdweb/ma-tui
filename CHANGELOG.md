@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.0 — 2026-12-25
+
+### Album art
+
+- Draw covers as real full-colour images in terminals supporting the Kitty
+  graphics protocol (`album_art = "kitty"` or `album_art = "auto"`). `auto`
+  queries Kitty graphics before Primary Device Attributes, preferring Kitty,
+  then Sixel, then half blocks, while keeping half blocks in `tmux` and
+  `zellij`.
+- Fetch 512-pixel covers from Music Assistant's image proxy for Kitty and Sixel
+  instead of 80 pixels, while keeping 80 pixels for half blocks.
+- Size Kitty and Sixel covers from the terminal's reported pixel cell size so
+  covers stay square on screen and in `ma-tui --check-art`.
+- Clear any active cover region when shrinking below the 50×16 minimum size, and
+  delete and flush Kitty images on exit via an RAII cleanup guard before leaving
+  the alternate screen.
+
+### Interface
+
+- Add `key_hints` (`true` by default) to replace the bottom status and key-hint
+  block with a single status line (`key_hints = false`), giving those rows to
+  the panes. `? controls` sits on the right when space permits, local audio
+  appears only on trouble states (`reconnecting`, `recovering`, `failed`, or
+  `unknown`), and menus, details, filters, and search still show their keys.
+- Expose **Show key hints** as a toggle in the F2 settings screen.
+
+### Dependencies
+
+- Update `zbus` to 6.7.0, `tokio` to 1.54.2, and `zune-jpeg` to 0.5.17.
+
 ## 1.3.0 — 2026-12-22
 
 ### Music
