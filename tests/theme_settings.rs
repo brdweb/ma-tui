@@ -64,11 +64,63 @@ fn settings_masks_credentials_and_never_dispatches_playback_shortcuts() {
         assert!(!text.contains("quiet secret"));
     }
     assert_eq!(app.settings.as_ref().unwrap().password, "quiet secret +np");
-    app.settings.as_mut().unwrap().field = 7;
+    app.settings.as_mut().unwrap().field = 8;
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         Action::SaveSettings
     );
+}
+
+#[test]
+fn settings_toggles_and_saves_key_hints() {
+    let mut app = App {
+        settings: Some(Settings::new(Config::default())),
+        ..Default::default()
+    };
+    let render = |app: &mut App, width: u16, height: u16| -> String {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| ma_tui::ui::draw(f, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    };
+
+    assert!(app.settings.as_ref().unwrap().config.key_hints);
+    assert!(render(&mut app, 110, 30).contains("Show key hints: Yes"));
+    assert!(render(&mut app, 50, 16).contains("Show key hints: Yes"));
+
+    app.settings.as_mut().unwrap().field = 7;
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+        Action::None
+    );
+    assert!(!app.settings.as_ref().unwrap().config.key_hints);
+    assert!(render(&mut app, 110, 30).contains("Show key hints: No"));
+    assert!(render(&mut app, 50, 16).contains("Show key hints: No"));
+
+    // Left and Right also toggle, matching the local speaker toggle.
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+        Action::None
+    );
+    assert!(app.settings.as_ref().unwrap().config.key_hints);
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+        Action::None
+    );
+    assert!(!app.settings.as_ref().unwrap().config.key_hints);
+
+    let dir = std::env::temp_dir().join(format!("ma-tui-key-hints-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("config.toml");
+    app.settings.as_ref().unwrap().config.save(&path).unwrap();
+    let saved = Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(!saved.key_hints);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

@@ -125,17 +125,17 @@ else:
                 os.write(master,b'\x15')
                 os.write(master,b'\x1b[200~' + f'http://127.0.0.1:{server.server_port}{prefix}\r\n'.encode() + b'\x1b[201~')
                 if token_mode:
-                    os.write(master,b'\t\t\t\x1b[200~fixture-token\x1b[201~\t\t\t\t\r')
+                    os.write(master,b'\t\t\t\x1b[200~fixture-token\x1b[201~\t\t\t\t\t\r')
                     visible('HTTP 405')
                     assert not (tmp/'keyring').exists()
                     assert any('Profile token:' in line and '•' in line for line in screen.display), 'failed test cleared the token'
                     os.write(master,b'\r')  # Retry the retained token without repasting it.
                 else:
-                    os.write(master,b'\tfixture-user\twrong-password\t\t\t\t\t\r')
+                    os.write(master,b'\tfixture-user\twrong-password\t\t\t\t\t\t\r')
                     visible('Login rejected (HTTP 401)')
                     assert not (tmp/'keyring').exists()
                     assert any('Password:' in line and '•' in line for line in screen.display), 'failed test cleared the password'
-                    os.write(master,b'\t\t\t\x15\x1b[200~fixture-password\r\n\x1b[201~\t\t\t\t\t\r')
+                    os.write(master,b'\t\t\t\x15\x1b[200~fixture-password\r\n\x1b[201~\t\t\t\t\t\t\r')
             visible('Fixture speaker')
             assert b'fixture-password' not in output
             assert b'fixture-token' not in output

@@ -226,7 +226,12 @@ fn the_cover_renderer_follows_the_setting() {
     assert_eq!(renderer(AlbumArt::Sixel).0, Renderer::Sixel);
     assert_eq!(renderer(AlbumArt::Blocks).0, Renderer::Blocks);
     assert_eq!(renderer(AlbumArt::Off).0, Renderer::Blocks);
-    assert!(AlbumArt::Sixel.enabled() && AlbumArt::Blocks.enabled());
+    assert!(
+        AlbumArt::Auto.enabled()
+            && AlbumArt::Kitty.enabled()
+            && AlbumArt::Sixel.enabled()
+            && AlbumArt::Blocks.enabled()
+    );
     assert!(!AlbumArt::Off.enabled());
 }
 
@@ -314,5 +319,34 @@ fn pixel_renderers_claim_a_region_and_leave_it_blank() {
         assert!(area
             .positions()
             .all(|position| buffer[position].symbol() == " "));
+    }
+}
+
+/// Shrinking below the minimum size shows the resize prompt instead of the
+/// player, so any previously claimed cover region must be cleared rather than
+/// redrawn over the prompt.
+#[test]
+fn shrinking_below_the_minimum_clears_the_cover_region() {
+    use ma_tui::{artwork::Renderer, ui};
+    for renderer in [Renderer::Kitty, Renderer::Sixel] {
+        let mut app = ui::App {
+            artwork: Some(Art::decode(&red_jpeg()).unwrap()),
+            renderer,
+            cell: Some((9, 20)),
+            scrolling: true,
+            ..Default::default()
+        };
+        let mut large =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30)).unwrap();
+        large.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        assert!(app.artwork_area.is_some());
+
+        let mut small = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 12)).unwrap();
+        small.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        assert!(
+            app.artwork_area.is_none(),
+            "stale cover area must clear below 50x16"
+        );
+        assert!(!app.scrolling, "scrolling flag must clear below 50x16");
     }
 }
