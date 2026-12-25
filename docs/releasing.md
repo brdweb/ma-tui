@@ -1,7 +1,7 @@
 # Releases
 
 Releases require explicit user authorization. The latest stable release is
-`v1.3.0`, targeting Music Assistant 2.11.1; the previous release is `v1.2.1`.
+`v1.4.0`, targeting Music Assistant 2.11.1; the previous release is `v1.3.0`.
 `v0.9.0` was the first as ma-tui. `v0.1.0-beta.2` was
 published as local-matui before the rename, and `v0.1.0-beta.1` under that same
 former name and withdrawn the same day; its tag and assets were deleted rather
@@ -118,6 +118,50 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 [PR #191](https://github.com/outcrop-labs/omapak/pull/191) then passed its real
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
+
+## 1.4.0 publication (2026-12-25)
+
+- Published [v1.4.0](https://github.com/brdweb/ma-tui/releases/tag/v1.4.0)
+  as stable/latest at `2026-12-25T17:15:29Z`, with six assets: native archive,
+  source archive, Arch package, Flatpak bundle, `BUILDINFO.json` and
+  `SHA256SUMS`. The maintainer authorized publication and the Omapak update.
+- The annotated tag resolves to `0f98bf7464afbf9e0ec213b6a81213067ca780ca`,
+  source tree `1bc8916da89469a5e6f3a65552d1fa5bf6cb3174`, `Cargo.lock` SHA-256
+  `009a6ec0174e04291f05e288144438b874450f23b47ae2f194eedd61a7f193f0`.
+  [Main CI run 51818154007](https://github.com/brdweb/ma-tui/actions/runs/51818154007)
+  passed `Rust quality gates` and `RustSec advisory audit` and built the
+  release artifact (`rustc 1.101.0 (4fe83d837 2026-12-22)`). Every package used
+  that artifact through `MA_TUI_CI_BUILD`.
+- Final native executable SHA-256:
+  `79a51282bcf4a46c3c6575ee22896d568d4d5d3182e93b47774c62973f95c2dd`; minimum
+  glibc `2.39`. It passed the password and token settings PTY fixtures on the
+  host.
+- The disposable `archlinux:base` container passed install, integrity, startup,
+  PTY, HTTP fixtures and uninstall (`ARCH PACKAGE VERIFIED`). The package
+  SHA-256 is `949d9ab1d6a294837afa97d55d9f2e0d7e4b72e76bd7e57bdaac5f1e2fbe4fea`.
+- The Flatpak (`packaging/flatpak/build.py` + `setsid -w python3
+  packaging/flatpak/verify.py`, runtime `org.freedesktop.Platform/x86_64/26.08`)
+  reached `FLATPAK VERIFIED` in the user installation (installed identity,
+  sandbox, keyring round trip, PTY, controller fixtures, silent default-output
+  audio). Bundle SHA-256:
+  `b75d0e88ba26d4477c05637f7509b622e4039769c371bea4052e21230803381e`.
+- After publication all six hosted assets were downloaded: every `SHA256SUMS`
+  entry passed, the native and Arch executables matched the CI hash, the source
+  archive's `Cargo.lock` matched with no `.git` or `.tools` entries, and the
+  downloaded executable reported `ma-tui 1.4.0` and rendered its demo.
+- Omapak: [outcrop-labs/omapak#320](https://github.com/outcrop-labs/omapak/pull/320)
+  pins `v1.4.0` and that commit, with `cargo-sources.json` regenerated from the
+  tag's lockfile (390 external crates.io packages). It replaces the unmerged
+  1.3.0 update (#319 there), which was closed. A fresh offline build from only
+  those vendored sources (`rustc 1.99.1`, isolated `CARGO_HOME`) succeeded and
+  ran its demo. An Omapak maintainer still has to merge the PR, so the catalog
+  update is not yet published; see the PR for its `static-build` and
+  `judge-report` results.
+- Limits as in the release notes: Kitty graphics were checked by eye in kitty
+  0.51.1 during PR review and verified by unit tests, not separately checked in
+  Ghostty, WezTerm, or foot; audio verification used silent default-output
+  checks; packages are unsigned and `BUILDINFO.json` is not a
+  reproducible-build attestation.
 
 ## 1.4.0 preparation (2026-12-25)
 
