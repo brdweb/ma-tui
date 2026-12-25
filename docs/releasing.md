@@ -119,6 +119,29 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 1.4.0 preparation (2026-12-25)
+
+1.4.0 adds Kitty graphics protocol support for album art (`album_art = "kitty"`
+and automatic Kitty → Sixel → half-block probing), fetches 512-pixel covers for
+Kitty and Sixel, sizes pixel covers using reported cell dimensions, adds a
+`key_hints = false` compact one-line status bar setting (also exposed on the F2
+settings screen), and includes the locked dependency updates (`zbus` 6.7.0,
+`tokio` 1.54.2, and `zune-jpeg` 0.5.17).
+
+### Candidate evidence
+
+- Built on Arch Linux with `rustc 1.99.1 (58cf8f9c3 2026-10-13)`. `cargo fmt
+  --check` and strict Clippy passed, `365` tests passed with `14` ignored
+  hardware/keyring/preview tests, and `tests/packaging_build_input.py` passed
+  (`13` tests).
+- The optimized `ma-tui 1.4.0` binary passed all five native PTY fixtures
+  (`terminal_smoke.py`, `terminal_smoke.py sigterm`, `connected_smoke.py`,
+  `settings_smoke.py`, and `settings_smoke.py token`) detached from the parent
+  controlling tty (`setsid -w`).
+- `cargo audit` and final release artifact packaging (`MA_TUI_CI_BUILD`, Arch
+  container verification, Flatpak verification, and `packaging/release.py`) wait
+  on the main-branch CI run after merging.
+
 ## 1.3.0 publication (2026-12-22)
 
 - Published [v1.3.0](https://github.com/brdweb/ma-tui/releases/tag/v1.3.0)
