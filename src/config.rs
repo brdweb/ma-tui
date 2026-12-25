@@ -18,11 +18,12 @@ pub enum Spectrum {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AlbumArt {
-    /// Sixel where the terminal is known to draw it and reports a pixel size,
-    /// half blocks otherwise. This is a guess about the terminal, not a
-    /// negotiation with it, so `sixel` and `blocks` override it.
+    /// Whichever of kitty graphics and sixel the terminal says it draws, and
+    /// half blocks otherwise. The settings below override its answer.
     #[default]
     Auto,
+    /// Real pixels in full colour, for a terminal with kitty's protocol.
+    Kitty,
     /// Real pixels, for a terminal that speaks sixel.
     Sixel,
     /// Two pixels per cell, drawn as ordinary styled cells. Works anywhere.

@@ -91,7 +91,7 @@ async fn a_reconnect_reads_the_schema_again() {
     let (url, reads) = server(json!({"server_version":"2.11.0b8","schema_version":101})).await;
     let api = ApiClient::new(&url, "fixture-token").unwrap();
     let (events, stream) = tokio::sync::mpsc::channel(4);
-    let controller = Controller::start(api.clone(), Some(stream), false);
+    let controller = Controller::start(api.clone(), Some(stream), None);
     events.send(Event::Online).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while api.schema().is_none() {

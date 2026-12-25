@@ -645,13 +645,13 @@ impl ApiClient {
 
     /// Fetch a cover from the image proxy. It is served without credentials and
     /// resized server-side, so this is a plain GET for a small image.
-    pub async fn artwork(&self, proxy_id: &str, columns: u16) -> Result<crate::artwork::Art> {
+    pub async fn artwork(&self, proxy_id: &str, pixels: u16) -> Result<crate::artwork::Art> {
         let base = self
             .endpoint
             .as_str()
             .strip_suffix("/api")
             .unwrap_or_default();
-        let url = crate::artwork::url(base, proxy_id, columns)?;
+        let url = crate::artwork::url(base, proxy_id, pixels)?;
         let response = self
             .http
             .get(url)

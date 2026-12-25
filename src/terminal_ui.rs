@@ -1,3 +1,4 @@
+use crate::artwork::{self, Renderer};
 use crate::ui::{self, Action, App};
 use anyhow::{bail, Result};
 use crossterm::{cursor, event, execute, terminal};
@@ -76,6 +77,7 @@ pub fn run(
     let mut outcome = Action::Quit;
     let mut dirty = true;
     let start = std::time::Instant::now();
+    app.cell = artwork::cell_pixels();
     // The cover last written outside the cell grid, by region and generation.
     let mut drawn_art: Option<(ratatui::layout::Rect, u64)> = None;
     while !quit.load(std::sync::atomic::Ordering::Acquire) {
@@ -117,30 +119,36 @@ pub fn run(
             app.animating = false;
             terminal.draw(|frame| ui::draw(frame, &mut app))?;
             dirty = false;
-            // Sixel writes pixels the cell renderer knows nothing about, so it
+            // An image is pixels the cell renderer knows nothing about, so it
             // goes out after the cells are flushed and only when what it drew
             // has actually gone stale. The region itself is left blank, so a
             // later diff has nothing to paint back over the image.
             let stamp = app.artwork_area.map(|area| (area, app.artwork_generation));
             if stamp != drawn_art {
-                // Pixels already on screen outlive the cells they sit in: the
+                // Sixel pixels already on screen outlive the cells they sit in: the
                 // renderer only rewrites cells whose contents changed, so a
                 // view drawn over the cover — a menu, say — leaves whatever it
                 // did not happen to write text into. Repainting everything is
                 // the only way to take those pixels back, and it is affordable
                 // because it happens when the cover appears, moves or goes,
                 // not on the frames in between.
-                if drawn_art.is_some() {
+                // Kitty images are objects, and are simply deleted.
+                if drawn_art.is_some() && app.renderer == Renderer::Kitty {
+                    print!("{}", artwork::kitty_delete());
+                    io::Write::flush(&mut io::stdout())?;
+                } else if drawn_art.is_some() {
                     terminal.clear()?;
                     terminal.draw(|frame| ui::draw(frame, &mut app))?;
                 }
                 if let (Some((area, _)), Some(art)) = (stamp, app.artwork.as_ref()) {
-                    if let Some((cell_width, cell_height)) = crate::artwork::cell_pixels() {
+                    if let Some((cell_width, cell_height)) = app.cell {
+                        let (width, height) = (area.width * cell_width, area.height * cell_height);
                         execute!(io::stdout(), cursor::MoveTo(area.x, area.y))?;
-                        print!(
-                            "{}",
-                            art.sixel(area.width * cell_width, area.height * cell_height)
-                        );
+                        let image = match app.renderer {
+                            Renderer::Kitty => art.kitty((width, height), area.width, area.height),
+                            _ => art.sixel(width, height),
+                        };
+                        print!("{image}");
                         io::Write::flush(&mut io::stdout())?;
                     }
                 }
@@ -167,8 +175,10 @@ pub fn run(
                 event::Event::Resize(..) => {
                     dirty = true;
                     // A resize repaints everything, including over any pixels
-                    // written outside the cell grid.
-                    drawn_art = None;
+                    // written outside the cell grid. A kitty image is still
+                    // there, so its stamp only has to stop matching.
+                    drawn_art = drawn_art.map(|(area, _)| (area, u64::MAX));
+                    app.cell = artwork::cell_pixels();
                     Action::None
                 }
                 _ => Action::None,
@@ -181,6 +191,9 @@ pub fn run(
                 dispatch(&mut app, action);
             }
         }
+    }
+    if drawn_art.is_some() && app.renderer == Renderer::Kitty {
+        print!("{}", artwork::kitty_delete());
     }
     Ok(outcome)
 }

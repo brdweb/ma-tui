@@ -298,7 +298,7 @@ async fn run(
     });
     let api = ApiClient::new(&format!("http://{address}"), "fixture-token").unwrap();
     api.refresh_schema().await.unwrap();
-    let mut controller = Controller::start(api, None, false);
+    let mut controller = Controller::start(api, None, None);
     let request = Request::new(None, edit(2, "b", change));
     controller.requests.send(request).await.unwrap();
     let result = tokio::time::timeout(std::time::Duration::from_secs(8), async {

@@ -304,7 +304,7 @@ async fn requests_name_the_copy_and_give_the_position_back_exactly() {
         }
     });
     let api = ma_tui::api::ApiClient::new(&format!("http://{address}"), "fixture-token").unwrap();
-    let mut controller = Controller::start(api, None, false);
+    let mut controller = Controller::start(api, None, None);
     let load = Action::LoadBookmarks {
         uri: BOOK.into(),
         copy: copy(),

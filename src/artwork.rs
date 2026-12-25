@@ -216,6 +216,56 @@ impl Art {
     }
 }
 
+/// The one image this program places, so a new cover replaces the last and
+/// deleting it leaves any other program's images alone.
+const KITTY_IMAGE: u32 = 0x4d41_5455;
+
+/// Take the cover off a terminal that drew it with the kitty protocol. Those
+/// images sit above the text, so writing over their cells does not remove them.
+pub fn kitty_delete() -> String {
+    format!("\x1b_Ga=d,d=I,i={KITTY_IMAGE},q=2\x1b\\")
+}
+
+impl Art {
+    /// Encode for the kitty graphics protocol, in full colour, at a pixel size
+    /// that the terminal fits to `columns` by `rows` cells.
+    ///
+    /// The cover is reduced here so what is sent is no larger than what is
+    /// shown. `q=2` stops the terminal answering, because the reply would
+    /// arrive as keystrokes, and `C=1` leaves the cursor where it is.
+    pub fn kitty(&self, (width, height): (u16, u16), columns: u16, rows: u16) -> String {
+        use base64::Engine;
+        // Enlarging is left to the terminal, which does it better.
+        let width = (width.max(1) as usize).min(self.width);
+        let height = (height.max(1) as usize).min(self.height);
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            let (y0, y1) = (y * self.height / height, (y + 1) * self.height / height);
+            for x in 0..width {
+                let (x0, x1) = (x * self.width / width, (x + 1) * self.width / width);
+                let Color::Rgb(r, g, b) = self.block(x0, y0, x1, y1) else {
+                    unreachable!("a block inside the image always has pixels");
+                };
+                pixels.extend_from_slice(&[r, g, b]);
+            }
+        }
+        let data = base64::engine::general_purpose::STANDARD.encode(&pixels);
+        let mut out = String::with_capacity(data.len() + data.len() / 256 + 128);
+        // The protocol caps a chunk at 4096 bytes; only the first describes it.
+        let mut chunks = data.as_bytes().chunks(4096).peekable();
+        let mut control =
+            format!("a=T,f=24,i={KITTY_IMAGE},s={width},v={height},c={columns},r={rows},C=1,q=2,");
+        while let Some(chunk) = chunks.next() {
+            let more = u8::from(chunks.peek().is_some());
+            out.push_str(&format!("\x1b_G{control}m={more};"));
+            out.extend(chunk.iter().map(|byte| *byte as char));
+            out.push_str("\x1b\\");
+            control = "q=2,".into();
+        }
+        out
+    }
+}
+
 /// A run of one sixel character, using the repeat introducer when it pays.
 fn emit(out: &mut String, symbol: u8, run: usize) {
     if run == 0 || symbol == u8::MAX {
@@ -260,43 +310,68 @@ pub fn test_pattern(size: usize) -> Art {
     }
 }
 
-/// Ask the terminal itself whether it draws sixel, rather than guessing from
-/// TERM — which does not answer the question: foot draws sixel and is commonly
+/// What a terminal says it can draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Support {
+    pub kitty: bool,
+    pub sixel: bool,
+}
+
+/// Read a terminal's answers to the two questions `probe` asks.
+pub fn parse_support(reply: &[u8]) -> Support {
+    let reply = String::from_utf8_lossy(reply);
+    // Device attributes look like ESC [ ? 62 ; 1 ; 4 ; 6 c.
+    let attributes = reply.rsplit_once("\x1b[?").map_or("", |(_, rest)| rest);
+    Support {
+        kitty: reply.contains("\x1b_Gi=31;OK"),
+        sixel: attributes
+            .trim_end_matches('c')
+            .split(';')
+            .any(|attribute| attribute.trim() == "4"),
+    }
+}
+
+/// Ask the terminal itself what it draws, rather than guessing from TERM —
+/// which does not answer the question: foot draws sixel and is commonly
 /// configured to report `xterm-256color`, and a terminal that reports
 /// `xterm-256color` and cannot draw sixel is just as common.
 ///
-/// Primary Device Attributes is the question: the terminal replies with a list
-/// of what it supports, in which 4 is sixel graphics. Every terminal answers
-/// it, so the timeout is insurance rather than the expected path. The reply is
-/// read before the interface starts, so it cannot be mistaken for a keystroke.
-/// The answer is a property of the terminal, so it is asked once.
-pub fn probe_sixel() -> bool {
+/// The first question is a kitty graphics query, which only a terminal with
+/// that protocol answers. Primary Device Attributes follows: the terminal
+/// replies with a list of what it supports, in which 4 is sixel graphics. Every
+/// terminal answers it, so its reply also marks the end of the first one and
+/// the timeout is insurance rather than the expected path. The replies are read
+/// before the interface starts, so they cannot be mistaken for keystrokes. The
+/// answer is a property of the terminal, so it is asked once.
+pub fn probe() -> Support {
     use std::io::{IsTerminal, Read, Write};
-    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static ANSWER: std::sync::OnceLock<Support> = std::sync::OnceLock::new();
     *ANSWER.get_or_init(|| {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            return false;
+            return Support::default();
         }
         // The reply arrives unbuffered and unechoed only in raw mode.
         let already_raw = crossterm::terminal::is_raw_mode_enabled().unwrap_or(false);
         if !already_raw && crossterm::terminal::enable_raw_mode().is_err() {
-            return false;
+            return Support::default();
         }
         let reply = (|| {
             let mut out = std::io::stdout();
-            out.write_all(b"\x1b[c").ok()?;
+            out.write_all(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c")
+                .ok()?;
             out.flush().ok()?;
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut reply = Vec::new();
                 let mut byte = [0u8; 1];
                 let mut stdin = std::io::stdin();
-                // The reply ends at `c`; the cap is a guard, not a limit.
-                while reply.len() < 128 {
+                // The attributes end at `c`, which a graphics error may also
+                // contain; the cap is a guard, not a limit.
+                while reply.len() < 512 {
                     match stdin.read(&mut byte) {
                         Ok(1) => {
                             reply.push(byte[0]);
-                            if byte[0] == b'c' {
+                            if byte[0] == b'c' && reply.windows(3).any(|w| w == b"\x1b[?") {
                                 break;
                             }
                         }
@@ -310,21 +385,12 @@ pub fn probe_sixel() -> bool {
         if !already_raw {
             let _ = crossterm::terminal::disable_raw_mode();
         }
-        // A reply looks like ESC [ ? 62 ; 1 ; 4 ; 6 c — the attributes are
-        // between the `?` and the `c`.
-        let Some(reply) = reply else { return false };
-        String::from_utf8_lossy(&reply)
-            .rsplit('?')
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches('c')
-            .split(';')
-            .any(|attribute| attribute.trim() == "4")
+        reply.map_or_else(Support::default, |reply| parse_support(&reply))
     })
 }
 
-/// The size of one character cell in pixels, which sixel needs and half blocks
-/// do not. A terminal that does not report it cannot be drawn into this way.
+/// The size of one character cell in pixels, which real images need and half
+/// blocks do not. A terminal that does not report it cannot be drawn into this way.
 pub fn cell_pixels() -> Option<(u16, u16)> {
     let size = crossterm::terminal::window_size().ok()?;
     let (width, height) = (
@@ -334,52 +400,96 @@ pub fn cell_pixels() -> Option<(u16, u16)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
-/// Whether to draw covers as sixel. `Auto` is a guess from the terminal's own
-/// name and whether it reports a pixel size — sixel support cannot be read off
-/// either, and asking the terminal directly means a handshake in the middle of
-/// the input stream. `sixel` and `blocks` in the configuration settle it
-/// outright for anyone this guesses wrong about.
-pub fn use_sixel(setting: crate::config::AlbumArt) -> bool {
-    renderer(setting).0
+/// How a cover reaches the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Renderer {
+    /// Styled cells, two pixels each.
+    #[default]
+    Blocks,
+    Sixel,
+    Kitty,
 }
 
-/// The same decision with the reason for it, so a terminal that cannot be drawn
-/// into this way can say which part of the guess failed rather than silently
-/// looking worse than it should.
-pub fn renderer(setting: crate::config::AlbumArt) -> (bool, &'static str) {
+impl Renderer {
+    /// Whether it writes pixels the cell renderer knows nothing about.
+    pub fn draws_pixels(self) -> bool {
+        self != Self::Blocks
+    }
+
+    /// The cover size worth asking the server for. Half blocks are averaged
+    /// down on every frame and never use more than the smallest one.
+    pub fn source_size(self) -> u16 {
+        if self.draws_pixels() {
+            512
+        } else {
+            80
+        }
+    }
+}
+
+/// The renderer for a setting with the reason for it, so a terminal that cannot
+/// be drawn into can say which part failed rather than silently looking worse
+/// than it should. `kitty`, `sixel` and `blocks` in the configuration settle it
+/// outright for a terminal whose answer is wrong.
+pub fn renderer(setting: crate::config::AlbumArt) -> (Renderer, &'static str) {
     use crate::config::AlbumArt;
+    use Renderer::{Blocks, Kitty, Sixel};
     match setting {
-        AlbumArt::Sixel => (true, "sixel, because the configuration asks for it"),
-        AlbumArt::Blocks => (false, "half blocks, because the configuration asks for it"),
-        AlbumArt::Off => (false, "nothing: album art is turned off"),
+        AlbumArt::Kitty => (
+            Kitty,
+            "kitty graphics, because the configuration asks for it",
+        ),
+        AlbumArt::Sixel => (Sixel, "sixel, because the configuration asks for it"),
+        AlbumArt::Blocks => (Blocks, "half blocks, because the configuration asks for it"),
+        AlbumArt::Off => (Blocks, "nothing: album art is turned off"),
         AlbumArt::Auto => {
             // A multiplexer sits between this program and the terminal drawing
             // the pixels, and mostly does not forward them. It also rewrites
             // TERM, so the terminal underneath cannot be recognised anyway.
             if std::env::var_os("TMUX").is_some() {
-                return (false, "half blocks: running inside tmux");
+                return (Blocks, "half blocks: running inside tmux");
             }
             if std::env::var_os("ZELLIJ").is_some() {
-                return (false, "half blocks: running inside zellij");
+                return (Blocks, "half blocks: running inside zellij");
             }
             if cell_pixels().is_none() {
                 return (
-                    false,
+                    Blocks,
                     "half blocks: this terminal reports no pixel cell size",
                 );
             }
-            if probe_sixel() {
-                (true, "sixel: this terminal says it draws sixel")
-            } else {
-                (false, "half blocks: this terminal does not report sixel")
+            // Kitty first: a terminal with both draws it in full colour.
+            match probe() {
+                Support { kitty: true, .. } => {
+                    (Kitty, "kitty graphics: this terminal says it draws them")
+                }
+                Support { sixel: true, .. } => (Sixel, "sixel: this terminal says it draws sixel"),
+                _ => (
+                    Blocks,
+                    "half blocks: this terminal reports neither kitty graphics nor sixel",
+                ),
             }
         }
     }
 }
 
-/// The proxy URL for a cover, asking for the smallest served size that still
-/// covers the cells it will be drawn into.
-pub fn url(server: &str, proxy_id: &str, columns: u16) -> Result<String> {
+/// The cells a square cover fills inside `columns` by `rows`. Terminal cells
+/// are rarely exactly twice as tall as wide, so the real size is used when the
+/// terminal reports one.
+pub fn square(columns: u16, rows: u16, cell: Option<(u16, u16)>) -> (u16, u16) {
+    let (width, height) = cell.map_or((1, 2), |(w, h)| (w.max(1) as u32, h.max(1) as u32));
+    let fit = |n: u16, from: u32, to: u32| ((n as u32 * from + to / 2) / to).max(1) as u16;
+    let wanted = fit(rows, height, width);
+    if wanted <= columns {
+        (wanted, rows)
+    } else {
+        (columns, fit(columns, width, height).min(rows))
+    }
+}
+
+/// The proxy URL for a cover, asking for the smallest served size that has at
+/// least `pixels` a side.
+pub fn url(server: &str, proxy_id: &str, pixels: u16) -> Result<String> {
     if proxy_id.is_empty() || !proxy_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(anyhow!("Invalid artwork id"));
     }
@@ -389,7 +499,7 @@ pub fn url(server: &str, proxy_id: &str, columns: u16) -> Result<String> {
     }
     let size = SIZES
         .iter()
-        .find(|size| **size >= columns)
+        .find(|size| **size >= pixels)
         .copied()
         .unwrap_or(1024);
     url.set_path(&format!(

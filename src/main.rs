@@ -229,7 +229,7 @@ async fn main() -> Result<()> {
             "cell size     {}",
             match cells {
                 Some((w, h)) => format!("{w}x{h} pixels"),
-                None => "not reported — sixel is not possible".into(),
+                None => "not reported — only half blocks are possible".into(),
             }
         );
         println!(
@@ -250,6 +250,7 @@ async fn main() -> Result<()> {
         );
         for setting in [
             ma_tui::config::AlbumArt::Auto,
+            ma_tui::config::AlbumArt::Kitty,
             ma_tui::config::AlbumArt::Sixel,
             ma_tui::config::AlbumArt::Blocks,
         ] {
@@ -276,10 +277,15 @@ async fn main() -> Result<()> {
             println!("{out}\x1b[0m");
         }
         if let Some((w, h)) = cells {
+            let (columns, rows) = artwork::square(24, 12, cells);
+            println!("\nKitty graphics (the same square, only in a terminal that draws them):");
+            // The image leaves the cursor alone, so step past it.
+            print!("{}", art.kitty((columns * w, rows * h), columns, rows));
+            println!("{}", "\n".repeat(rows as usize));
             println!("\nSixel (a square with four quadrants and a white diagonal):");
             println!("{}", art.sixel(24 * w, 12 * h));
         }
-        println!("\nIf the sixel square is missing, stretched or striped, set");
+        println!("\nIf the square auto picks is missing, stretched or striped, set");
         println!("album_art = \"blocks\" and tell me which of those it was.");
         return Ok(());
     }
@@ -367,8 +373,9 @@ async fn main() -> Result<()> {
             Ok((events, stream)) => (Some(events), Some(stream)),
             Err(_) => (None, None),
         };
-        let mut controller =
-            ma_tui::controller::Controller::start(api, stream, config.album_art.enabled());
+        let renderer = ma_tui::artwork::renderer(config.album_art).0;
+        let covers = config.album_art.enabled().then(|| renderer.source_size());
+        let mut controller = ma_tui::controller::Controller::start(api, stream, covers);
         let requests = controller.requests.clone();
         let refresh = controller.requests.clone();
         let selection = controller.selection.clone();
@@ -384,7 +391,7 @@ async fn main() -> Result<()> {
             spectrum: audio.as_ref().map(|_| spectrum.clone()),
             spectrum_style: config.spectrum,
             key_hints: config.key_hints,
-            sixel: ma_tui::artwork::use_sixel(config.album_art),
+            renderer,
             local_endpoint: local_id.map(str::to_owned),
             ..App::default()
         };

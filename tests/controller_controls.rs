@@ -54,7 +54,7 @@ async fn player_commands_reach_the_server_once_and_expired_ones_are_dropped() {
             args: serde_json::json!({}),
         })
     };
-    let mut worker = Controller::start(api, None, false);
+    let mut worker = Controller::start(api, None, None);
     worker
         .requests
         .send(Request::new(Some("p".into()), step()))
@@ -131,7 +131,7 @@ async fn favorites_run_without_a_player_and_report_the_specific_notice() {
             }
         }
     });
-    let mut worker = Controller::start(api, None, false);
+    let mut worker = Controller::start(api, None, None);
     worker
         .requests
         .send(Request::new(
@@ -217,7 +217,7 @@ async fn loading_playlists_returns_a_picker_update_without_a_player() {
             }
         }
     });
-    let mut worker = Controller::start(api, None, false);
+    let mut worker = Controller::start(api, None, None);
     worker
         .requests
         .send(Request::new(

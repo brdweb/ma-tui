@@ -832,8 +832,10 @@ pub struct App {
     pub bookmark_picker: Option<String>,
     /// The API schema the server reports, once known.
     pub schema: Option<u32>,
-    /// Draw covers as sixel rather than half blocks.
-    pub sixel: bool,
+    /// How covers are drawn.
+    pub renderer: crate::artwork::Renderer,
+    /// The size of a cell in pixels, where the terminal reports it.
+    pub cell: Option<(u16, u16)>,
     /// Where the cover was laid out this frame, for a renderer that has to
     /// write into it after the cells have been flushed.
     pub artwork_area: Option<Rect>,
@@ -891,7 +893,8 @@ impl Default for App {
             chapter_picker: None,
             bookmark_picker: None,
             schema: None,
-            sixel: false,
+            renderer: Default::default(),
+            cell: None,
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),
             key_hints: true,
@@ -1222,19 +1225,19 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
         .players
         .iter()
         .find(|p| Some(&p.id) == app.selected_id.as_ref());
-    // A cell is about twice as tall as it is wide and carries two pixels, so a
-    // square cover wants twice as many columns as rows.
     let area = match app.artwork.as_ref().filter(|_| area.height >= 6) {
         Some(art) => {
-            let columns = (area.height * 2).min(area.width / 3);
+            // Half blocks carry two pixels a cell whatever its real shape.
+            let cell = app.cell.filter(|_| app.renderer.draws_pixels());
+            let (columns, height) = crate::artwork::square(area.width / 3, area.height, cell);
             let split =
                 Layout::horizontal([Constraint::Length(columns), Constraint::Min(20)]).spacing(2);
             let parts = split.split(area);
-            if app.sixel {
-                // Sixel is written after the cells are flushed, so the region
+            if app.renderer.draws_pixels() {
+                // Pixels are written after the cells are flushed, so the region
                 // is only claimed here: left blank so the cell renderer has
                 // nothing to put back over the image on a later frame.
-                app.artwork_area = Some(parts[0]);
+                app.artwork_area = Some(Rect { height, ..parts[0] });
             } else {
                 frame.render_widget(
                     Paragraph::new(art.half_blocks(parts[0].width, parts[0].height)),

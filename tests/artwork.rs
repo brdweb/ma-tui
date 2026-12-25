@@ -220,11 +220,99 @@ fn sixel_output_is_well_formed_and_carries_the_image() {
 /// The renderer is chosen from configuration, and only guessed when asked to.
 #[test]
 fn the_cover_renderer_follows_the_setting() {
-    use ma_tui::artwork::use_sixel;
+    use ma_tui::artwork::{renderer, Renderer};
     use ma_tui::config::AlbumArt;
-    assert!(use_sixel(AlbumArt::Sixel), "an explicit choice is honoured");
-    assert!(!use_sixel(AlbumArt::Blocks));
-    assert!(!use_sixel(AlbumArt::Off));
+    assert_eq!(renderer(AlbumArt::Kitty).0, Renderer::Kitty);
+    assert_eq!(renderer(AlbumArt::Sixel).0, Renderer::Sixel);
+    assert_eq!(renderer(AlbumArt::Blocks).0, Renderer::Blocks);
+    assert_eq!(renderer(AlbumArt::Off).0, Renderer::Blocks);
     assert!(AlbumArt::Sixel.enabled() && AlbumArt::Blocks.enabled());
     assert!(!AlbumArt::Off.enabled());
+}
+
+/// Kitty output has to carry every pixel, in chunks the protocol allows, and
+/// must never make the terminal answer: a reply would arrive as keystrokes.
+#[test]
+fn kitty_output_is_chunked_silent_and_carries_the_image() {
+    use base64::Engine;
+    let art = ma_tui::artwork::test_pattern(256);
+    let encoded = art.kitty((180, 200), 20, 10);
+    let mut data = String::new();
+    let chunks: Vec<&str> = encoded.split_terminator("\u{1b}\\").collect();
+    assert!(chunks.len() > 1, "a cover does not fit one chunk");
+    for (index, chunk) in chunks.iter().enumerate() {
+        let (control, payload) = chunk
+            .strip_prefix("\u{1b}_G")
+            .and_then(|chunk| chunk.split_once(';'))
+            .expect("a graphics command");
+        assert!(payload.len() <= 4096);
+        assert!(control.split(',').any(|key| key == "q=2"), "{control}");
+        let more = if index + 1 < chunks.len() {
+            "m=1"
+        } else {
+            "m=0"
+        };
+        assert!(control.ends_with(more), "{control}");
+        data.push_str(payload);
+    }
+    for key in ["a=T", "f=24", "s=180", "v=200", "c=20", "r=10", "C=1"] {
+        assert!(chunks[0].contains(key), "{key} is missing");
+    }
+    let pixels = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .unwrap();
+    assert_eq!(pixels.len(), 180 * 200 * 3);
+    let last_of_first_row = &pixels[179 * 3..180 * 3];
+    assert_eq!(last_of_first_row, [40, 180, 60], "the top right is green");
+
+    // A small source is sent as it is and enlarged by the terminal.
+    let small = Art::decode(&red_jpeg()).unwrap().kitty((180, 200), 20, 10);
+    assert!(small.contains("s=8,v=8,c=20,r=10"));
+}
+
+#[test]
+fn the_terminal_reply_says_which_images_it_draws() {
+    use ma_tui::artwork::parse_support;
+    let ask = |reply: &str| {
+        let support = parse_support(reply.as_bytes());
+        (support.kitty, support.sixel)
+    };
+    assert_eq!(ask("\x1b_Gi=31;OK\x1b\\\x1b[?62;c"), (true, false));
+    assert_eq!(ask("\x1b_Gi=31;OK\x1b\\\x1b[?62;4c"), (true, true));
+    assert_eq!(ask("\x1b[?62;4;22c"), (false, true));
+    assert_eq!(ask("\x1b_Gi=31;EINVAL:c\x1b\\\x1b[?6c"), (false, false));
+    assert_eq!(ask(""), (false, false));
+}
+
+#[test]
+fn a_cover_stays_square_on_screen() {
+    use ma_tui::artwork::square;
+    assert_eq!(square(40, 10, None), (20, 10), "two rows to a column");
+    assert_eq!(square(40, 10, Some((9, 20))), (22, 10));
+    // Too narrow for the height: fewer rows, not a squeezed cover.
+    assert_eq!(square(16, 10, Some((9, 20))), (16, 7));
+    assert_eq!(square(0, 10, Some((9, 20))), (0, 1));
+}
+
+/// Pixels are written after the cells, so the interface only claims a region.
+#[test]
+fn pixel_renderers_claim_a_region_and_leave_it_blank() {
+    use ma_tui::{artwork::Renderer, ui};
+    for renderer in [Renderer::Kitty, Renderer::Sixel] {
+        let mut app = ui::App {
+            artwork: Some(Art::decode(&red_jpeg()).unwrap()),
+            renderer,
+            cell: Some((9, 20)),
+            ..Default::default()
+        };
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        let area = app.artwork_area.expect("a region for the cover");
+        assert_eq!((area.width, area.height), (22, 10));
+        let buffer = terminal.backend().buffer();
+        assert!(area
+            .positions()
+            .all(|position| buffer[position].symbol() == " "));
+    }
 }

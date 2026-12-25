@@ -173,12 +173,13 @@ async fn next_event(events: &mut Option<mpsc::Receiver<Event>>) -> Option<Event>
     }
 }
 
-/// Columns the cover is requested for. The proxy's smallest served size is 80,
-/// which is already more than any panel this interface draws.
-const ARTWORK_COLUMNS: u16 = 80;
-
 impl Controller {
-    pub fn start(api: ApiClient, events: Option<mpsc::Receiver<Event>>, artwork: bool) -> Self {
+    /// `artwork` is the cover size to fetch in pixels, or `None` for no covers.
+    pub fn start(
+        api: ApiClient,
+        events: Option<mpsc::Receiver<Event>>,
+        artwork: Option<u16>,
+    ) -> Self {
         let (selection, mut selected) = watch::channel::<Option<String>>(None);
         let (requests, mut commands) = mpsc::channel::<Request>(32);
         let (tx, updates) = mpsc::channel(16);
@@ -453,7 +454,7 @@ impl Controller {
                     // Remember which queue is on screen so its events are the
                     // only ones that cost a read.
                     current = queue.as_ref().ok().map(|q| q.id.clone());
-                    if artwork {
+                    if let Some(pixels) = artwork {
                         let next = queue
                             .as_ref()
                             .ok()
@@ -465,7 +466,7 @@ impl Controller {
                             covering.replace(tokio::spawn(async move {
                                 let art = match next.is_empty() {
                                     true => None,
-                                    false => api.artwork(&next, ARTWORK_COLUMNS).await.ok(),
+                                    false => api.artwork(&next, pixels).await.ok(),
                                 };
                                 let _ = tx.send(Update::Artwork(art)).await;
                             }));

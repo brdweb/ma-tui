@@ -700,9 +700,14 @@ its media item's metadata or as a mapping; all the places it turns up are tried.
 The id goes into a URL path, so it is validated as alphanumeric rather than
 trusted.
 
-Covers draw as sixel where the terminal will take it and as half blocks
-everywhere else. `album_art` selects between them; `auto` asks the terminal, with
-Primary Device Attributes, which lists 4 when sixel is supported. TERM does not
+Covers draw as kitty graphics or sixel where the terminal will take them and as
+half blocks everywhere else. `album_art` selects between them; `auto` asks the
+terminal, with a kitty graphics query followed by Primary Device Attributes,
+which lists 4 when sixel is supported. Kitty is preferred because it is full
+colour. Both of these fetch a 512-pixel cover; half blocks fetch 80. A kitty
+cover is reduced to the pixels it fills before it is sent, uses one fixed image
+id, and is deleted by that id when it moves or goes, because it sits above the
+text. `q=2` keeps the terminal from answering into the key input. TERM does not
 answer the question and guessing from it was wrong: foot draws sixel and is
 commonly configured to report `xterm-256color`, which is also what a terminal
 that cannot draw sixel reports. The reply is read once, before the interface

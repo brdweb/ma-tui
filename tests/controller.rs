@@ -36,7 +36,7 @@ async fn worker_polls_without_blocking_caller_and_can_cancel_stalled_request() {
         let (_socket, _) = listener.accept().await.unwrap();
         std::future::pending::<()>().await;
     });
-    let mut controller = Controller::start(client, None, false);
+    let mut controller = Controller::start(client, None, None);
     let event = tokio::time::timeout(std::time::Duration::from_secs(2), controller.updates.recv())
         .await
         .unwrap()
@@ -87,7 +87,7 @@ async fn a_stalled_browse_does_not_block_the_poll() {
             });
         }
     });
-    let mut controller = Controller::start(client, None, false);
+    let mut controller = Controller::start(client, None, None);
     let first = tokio::time::timeout(Duration::from_secs(2), controller.updates.recv())
         .await
         .unwrap()
@@ -175,7 +175,7 @@ async fn events_route_by_queue_and_a_position_needs_no_request() {
     });
 
     let (feed, stream) = tokio::sync::mpsc::channel(16);
-    let mut controller = Controller::start(client, Some(stream), false);
+    let mut controller = Controller::start(client, Some(stream), None);
     feed.send(Event::Online).await.unwrap();
     controller.selection.send(Some("p1".into())).unwrap();
 
@@ -310,7 +310,7 @@ async fn polling_fixture(
                 .unwrap();
         }
     });
-    (Controller::start(client, stream, false), server)
+    (Controller::start(client, stream, None), server)
 }
 
 async fn expect_players(controller: &mut Controller) {
@@ -403,7 +403,7 @@ async fn queue_fixture(
                 .unwrap();
         }
     });
-    (Controller::start(api, None, false), received, server)
+    (Controller::start(api, None, None), received, server)
 }
 
 async fn queue_notice(controller: &mut Controller) -> String {

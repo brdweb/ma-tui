@@ -336,7 +336,7 @@ async fn the_whole_track_is_sent_and_only_when_asked() {
         }
     });
     let api = ma_tui::api::ApiClient::new(&format!("http://{address}"), "fixture-token").unwrap();
-    let mut controller = ma_tui::controller::Controller::start(api, None, false);
+    let mut controller = ma_tui::controller::Controller::start(api, None, None);
     controller
         .requests
         .send(Request::new(

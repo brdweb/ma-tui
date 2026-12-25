@@ -241,7 +241,7 @@ async fn fixture(media_item: Value, full_item: Value) -> (Controller, Arc<Atomic
             });
         }
     });
-    let controller = Controller::start(api, None, false);
+    let controller = Controller::start(api, None, None);
     controller.selection.send(Some("player".into())).unwrap();
     (controller, lookups)
 }

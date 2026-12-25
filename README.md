@@ -102,8 +102,8 @@ Non-secret settings live at `$XDG_CONFIG_HOME/ma-tui/config.toml` (mode 0600);
 `--config PATH` selects another file and `--init` creates one without overwriting
 an existing file. Keep `player_id` unchanged to retain the same Music Assistant
 speaker identity; `player_name` is what this computer advertises. `spectrum`
-(`braille` or `blocks`) and `album_art` (`auto`, `sixel`, `blocks` or `off`) choose
-how the player draws. `mpris = true` enables desktop player integration;
+(`braille` or `blocks`) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
+`off`) choose how the player draws. `mpris = true` enables desktop player integration;
 `notifications = true` enables track notifications. Configurations and keyring
 entries from the former `local-matui`/`matui` names are still read while no current
 one exists. Do not put tokens in TOML or Git; prefer HTTPS outside a trusted LAN.
@@ -243,8 +243,8 @@ latency are not measured. A remote speaker's audio never passes through this
 computer, so the strip names the playing speaker instead of inventing a display.
 
 Album art sits beside it. `album_art = "auto"` asks the terminal whether it draws
-sixel and falls back to colour half blocks; `sixel` and `blocks` settle it
-outright. Run `ma-tui --check-art` to see what your terminal reports.
+kitty graphics or sixel and falls back to colour half blocks; `kitty`, `sixel` and
+`blocks` settle it outright. Run `ma-tui --check-art` to see what your terminal reports.
 
 ### Desktop integration
 
@@ -330,8 +330,8 @@ finished episodes itself; on 2.10.x each show's whole episode list is read and
 filtered here. Output-device changes restart the connection, and runtime
 volume/mute/delay changes are not persisted across restarts.
 
-Album art needs a terminal that draws sixel to look sharp — foot does, Alacritty
-has no image protocol at all — and a multiplexer will generally not forward
+Album art needs a terminal that draws kitty graphics (kitty, Ghostty) or sixel
+(foot) to look sharp — Alacritty has no image protocol at all — and a multiplexer will generally not forward
 either.
 
 MA-TUI does not administer users, providers, DSP or the MA server. Only an
