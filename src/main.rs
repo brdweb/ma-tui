@@ -375,6 +375,14 @@ async fn main() -> Result<()> {
         ma_tui::single::Claim,
     )> = None;
     let mut selected: Option<String> = None;
+    let (update_tx, update_rx) = tokio::sync::watch::channel(None);
+    if !args.demo && config.check_updates {
+        tokio::spawn(async move {
+            if let Some(latest) = ma_tui::update::check_in_background().await {
+                let _ = update_tx.send(Some(latest));
+            }
+        });
+    }
     loop {
         let token_value = &token;
         let api = ma_tui::api::ApiClient::new(&config.server, token_value)?;
@@ -497,6 +505,12 @@ async fn main() -> Result<()> {
                         shown = new;
                     } else {
                         restart(app, new, new_token);
+                    }
+                }
+                if shown.check_updates && app.update_available.is_none() {
+                    if let Some(latest) = *update_rx.borrow() {
+                        app.update_available = Some(latest.to_string());
+                        changed = true;
                     }
                 }
                 while let Ok(update) = controller.updates.try_recv() {
@@ -636,6 +650,14 @@ async fn main() -> Result<()> {
         }
         result?;
         let Some((new, new_token, player)) = next else {
+            if shown.check_updates {
+                if let Some(latest) = *update_rx.borrow() {
+                    eprintln!(
+                        "\n{}",
+                        ma_tui::update::exit_notice(latest, ma_tui::update::Origin::detect())
+                    );
+                }
+            }
             return Ok(());
         };
         // Another server has other players.
