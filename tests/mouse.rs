@@ -262,3 +262,24 @@ fn clicking_the_search_field_starts_a_search_and_never_clears_one() {
     send(&mut app, "Speaker one", CLICK);
     assert!(!app.editing);
 }
+
+#[test]
+fn reopening_a_menu_shows_its_first_section_heading() {
+    let mut app = app(Layout::Panes);
+    // Scroll down in a menu in a short terminal so Pane::Menu records a non-zero offset.
+    let mut menu = ma_tui::controls::Menu::new(&app);
+    menu.cursor = menu.entries.len() - 1;
+    app.menu = Some(menu);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 18)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+
+    // Open a fresh menu at cursor 0; the top section heading must not be scrolled off.
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+    let cells = &terminal.backend().buffer().content;
+    let rendered: String = cells.iter().map(|cell| cell.symbol()).collect();
+    assert!(
+        rendered.contains("Playback"),
+        "first section heading was hidden by stale menu scroll offset"
+    );
+}

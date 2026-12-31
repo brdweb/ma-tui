@@ -976,9 +976,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         entries.push(Some(position));
         items.push(ListItem::new(Line::from(format!("  {}", entry.label))));
     }
-    let offset = app
-        .mouse
-        .offset(Pane::Menu, items.len(), rows[1].height as usize);
+    // Returning to the first entry (or opening a fresh menu) must keep the
+    // first section heading visible instead of reusing a scrolled offset.
+    let offset = if menu.cursor == 0 {
+        0
+    } else {
+        app.mouse
+            .offset(Pane::Menu, items.len(), rows[1].height as usize)
+    };
     let mut state = ListState::default()
         .with_offset(offset)
         .with_selected(selected);

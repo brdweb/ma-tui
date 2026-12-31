@@ -24,11 +24,7 @@ const WIDE: u16 = 150;
 const TALL: u16 = 20;
 
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
-    let hints = if app.key_hints {
-        ui::hint_rows(app, area.width as usize, 2)
-    } else {
-        Vec::new()
-    };
+    let hints = ui::hint_rows(app, area.width as usize, 2);
     let top = if area.height >= TALL || app.editing {
         3
     } else {
@@ -476,7 +472,7 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
             Cell::new(item.title.as_str()),
             Cell::new(if tracks && !item.artist.is_empty() {
                 item.artist.as_str()
-            } else if item.kind == "folder" {
+            } else if item.kind == "folder" && item.detail == "Enter to browse" {
                 ""
             } else {
                 item.detail.as_str()
