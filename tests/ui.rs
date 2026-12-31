@@ -1217,6 +1217,68 @@ fn the_status_area_keeps_its_height_when_lines_are_empty() {
 }
 
 #[test]
+fn classic_key_hints_omit_audio_details_and_stay_two_rows_with_reminders() {
+    let screen = |app: &mut ui::App, width: u16, height: u16| -> Vec<String> {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(width as usize)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    };
+    let rule_row = |rows: &[String]| rows.iter().rposition(|row| row.starts_with('─')).unwrap();
+
+    let mut app = ui::App {
+        key_hints: true,
+        status: "Connected".into(),
+        audio_status: "Local audio · ready · FLAC 96 kHz 24-bit stereo".into(),
+        ..Default::default()
+    };
+    let rows = screen(&mut app, 110, 30);
+    let rule = rule_row(&rows);
+    assert!(!rows.concat().contains("Local audio"));
+    assert_eq!(rows.len() - rule - 1, 2);
+    assert!(
+        rows[rule].starts_with('─') && rows[rule].contains(" Connected "),
+        "{}",
+        rows[rule]
+    );
+    assert!(
+        rows[rule + 1].contains("Enter select speaker")
+            && rows[rule + 1].ends_with("/ Search · ? Help · F2 Settings"),
+        "{}",
+        rows[rule + 1]
+    );
+    assert!(
+        rows[rule + 2].contains("Space/p pause/resume") && rows[rule + 2].contains("? controls"),
+        "{}",
+        rows[rule + 2]
+    );
+
+    // Empty status still keeps the exact same 2-row bottom height.
+    let mut empty = ui::App {
+        key_hints: true,
+        status: String::new(),
+        audio_status: String::new(),
+        ..Default::default()
+    };
+    assert_eq!(rule_row(&screen(&mut empty, 110, 30)), rule);
+
+    // Local audio trouble still surfaces on the bottom rule.
+    app.audio_status = "Local audio · reconnecting · connection lost".into();
+    let trouble = screen(&mut app, 110, 30);
+    assert!(
+        trouble[rule].starts_with('─') && trouble[rule].contains("connection lost"),
+        "{}",
+        trouble[rule]
+    );
+}
+
+#[test]
 fn the_search_field_keeps_its_text_until_it_is_cleared() {
     use crossterm::event::{KeyCode, KeyModifiers};
     let mut app = ui::App::default();

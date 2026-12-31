@@ -1391,14 +1391,19 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         0
     };
     let player_rows = (4 + quality_row + strip + spectrum_gap + button_row).max(cover);
-    let message = message(app);
-    let message_rows = if app.key_hints { 2 } else { 1 };
-    let min_panes = 7 + message_rows + player_rows;
-    let key_hints = hint_rows(
-        app,
-        area.width as usize,
-        area.height.saturating_sub(min_panes) as usize,
-    );
+    let (message_rows, key_hints) = if app.key_hints {
+        (2, Vec::new())
+    } else {
+        let min_panes = 7 + 1 + player_rows;
+        (
+            1,
+            hint_rows(
+                app,
+                area.width as usize,
+                area.height.saturating_sub(min_panes) as usize,
+            ),
+        )
+    };
     let rows = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(player_rows),
@@ -1448,6 +1453,27 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     );
     rule(frame, rows[2], palette);
     rule(frame, rows[4], palette);
+    if app.key_hints && !app.editing && rows[4].width > 6 {
+        let status = status_line(app);
+        if !status.is_empty() {
+            let fit = fit_columns(&status, rows[4].width.saturating_sub(6) as usize);
+            let text = format!(" {fit} ");
+            let style = if app.unreachable {
+                status_style(app)
+            } else {
+                Style::default()
+            };
+            frame.render_widget(
+                Paragraph::new(text.as_str()).style(style),
+                Rect {
+                    x: rows[4].x + 2,
+                    y: rows[4].y,
+                    width: columns(&text) as u16,
+                    height: 1,
+                },
+            );
+        }
+    }
 
     // A divider between the columns rather than a box around each: the panes
     // are separated, but nothing is fenced in.
@@ -1481,55 +1507,77 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         crate::music::draw(frame, app, cols[1]);
     }
 
-    let mut message = Paragraph::new(message);
-    if app.unreachable {
-        message = message.style(status_style(app));
-    }
-    frame.render_widget(message, rows[5]);
-    if !takes_input(app) && rows[5].height > 0 {
-        let first_line = if app.key_hints {
-            app.status.lines().next().unwrap_or_default().to_owned()
+    const REMINDERS: &str = "/ Search · ? Help · F2 Settings";
+    let shortcuts_width = columns(REMINDERS);
+    let dim = Style::default().fg(palette.secondary);
+    let first_line_width = if app.key_hints {
+        let full_width = rows[5].width as usize;
+        let first_width = if !takes_input(app) && full_width >= 80 {
+            full_width.saturating_sub(shortcuts_width + 2)
         } else {
-            status_line(app)
+            full_width
         };
+        let [row0, row1] = classic_hint_rows(app, first_width, full_width);
+        let row0_style = if app.editing { Style::default() } else { dim };
+        frame.render_widget(
+            Paragraph::new(row0.as_str()).style(row0_style),
+            Rect {
+                height: 1,
+                ..rows[5]
+            },
+        );
+        frame.render_widget(
+            Paragraph::new(row1.as_str()).style(dim),
+            Rect {
+                y: rows[5].y + 1,
+                height: 1,
+                ..rows[5]
+            },
+        );
+        columns(&row0)
+    } else {
+        let mut msg = Paragraph::new(message(app));
+        if app.unreachable {
+            msg = msg.style(status_style(app));
+        }
+        frame.render_widget(msg, rows[5]);
+        frame.render_widget(Paragraph::new(key_hints.join("\n")).style(dim), rows[6]);
+        columns(&status_line(app))
+    };
+    if !takes_input(app)
+        && rows[5].height > 0
+        && first_line_width + 2 + shortcuts_width <= rows[5].width as usize
+    {
         let shortcuts = [
             ("/ Search", crossterm::event::KeyCode::Char('/')),
             ("? Help", crossterm::event::KeyCode::Char('?')),
             ("F2 Settings", crossterm::event::KeyCode::F(2)),
         ];
-        let shortcuts_width = columns("/ Search · ? Help · F2 Settings");
-        if columns(&first_line) + 2 + shortcuts_width <= rows[5].width as usize {
-            let dim = Style::default().fg(palette.secondary);
-            let mut x = rows[5].right() - shortcuts_width as u16;
-            for (index, (label, code)) in shortcuts.into_iter().enumerate() {
-                if index > 0 {
-                    frame.render_widget(
-                        Paragraph::new(" · ").style(dim),
-                        Rect {
-                            x,
-                            y: rows[5].y,
-                            width: 3,
-                            height: 1,
-                        },
-                    );
-                    x += 3;
-                }
-                let rect = Rect {
-                    x,
-                    y: rows[5].y,
-                    width: label.len() as u16,
-                    height: 1,
-                };
-                frame.render_widget(Paragraph::new(label).style(dim), rect);
-                app.mouse.add(rect, Spot::Key(code));
-                x += rect.width;
+        let mut x = rows[5].right() - shortcuts_width as u16;
+        for (index, (label, code)) in shortcuts.into_iter().enumerate() {
+            if index > 0 {
+                frame.render_widget(
+                    Paragraph::new(" · ").style(dim),
+                    Rect {
+                        x,
+                        y: rows[5].y,
+                        width: 3,
+                        height: 1,
+                    },
+                );
+                x += 3;
             }
+            let rect = Rect {
+                x,
+                y: rows[5].y,
+                width: label.len() as u16,
+                height: 1,
+            };
+            frame.render_widget(Paragraph::new(label).style(dim), rect);
+            app.mouse.add(rect, Spot::Key(code));
+            x += rect.width;
         }
     }
-    frame.render_widget(
-        Paragraph::new(key_hints.join("\n")).style(Style::default().fg(palette.secondary)),
-        rows[6],
-    );
 }
 
 /// Said once by a copy that leaves the speaker to one already running.
@@ -1539,15 +1587,11 @@ pub const ELSEWHERE: &str =
 /// Said when that one has gone.
 pub const TAKEN_OVER: &str = "This MA-TUI now plays the music on this computer";
 
-/// What the bottom of the screen says above the key hints. Without them it is
-/// one line: the status, local audio only when it is in trouble, and the key
-/// that lists the rest.
+/// What the bottom status line says when key hints are off: the status, with
+/// local audio only when it is in trouble.
 fn message(app: &App) -> String {
     if app.editing {
         return format!("Search: {}▏  [Enter: submit · Esc: cancel]", app.query);
-    }
-    if app.key_hints {
-        return format!("{}\n{}", app.status, app.audio_status);
     }
     status_line(app)
 }
@@ -1782,6 +1826,137 @@ pub(crate) fn hint_rows(app: &App, width: usize, max_rows: usize) -> Vec<String>
         .take(max_rows)
         .map(str::to_owned)
         .collect()
+}
+
+fn pack_labels(labels: &[&str], width: usize) -> (String, usize) {
+    let mut row = String::new();
+    let mut used = 0;
+    let mut count = 0;
+    for label in labels {
+        let sep = if count == 0 { 0 } else { 3 };
+        let label_width = columns(label);
+        if used + sep + label_width > width {
+            break;
+        }
+        if count > 0 {
+            row.push_str(" · ");
+        }
+        row.push_str(label);
+        used += sep + label_width;
+        count += 1;
+    }
+    (row, count)
+}
+
+fn compact_pane_hint(app: &App) -> &'static str {
+    match app.focus {
+        Focus::Players => "Enter select speaker · Tab change pane",
+        Focus::Queue => "Enter play item · c clear queue",
+        Focus::Music | Focus::Search | Focus::Library => "Enter open/play menu · P playback menu",
+    }
+}
+
+/// Exactly two bottom rows for `classic` when `key_hints` is on, keeping row 1
+/// short enough to share its line with the bottom-right reminders on wide panes.
+fn classic_hint_rows(app: &App, first_width: usize, full_width: usize) -> [String; 2] {
+    if app.editing {
+        let row1 = hint_rows(app, full_width, 1)
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        return [
+            format!("Search: {}▏  [Enter: submit · Esc: cancel]", app.query),
+            row1,
+        ];
+    }
+    if takes_input(app) {
+        let mut rows = hint_rows(app, full_width, 2).into_iter();
+        return [
+            rows.next().unwrap_or_default(),
+            rows.next().unwrap_or_default(),
+        ];
+    }
+    let pane_labels: Vec<&str> = hints(app)
+        .split(" · ")
+        .filter(|label| first_width == full_width || !matches!(*label, "/ search" | "F2 settings"))
+        .collect();
+    let transport = if app.chapters.current(&app.queue_details).is_empty() {
+        TRANSPORT_HINTS
+    } else {
+        CHAPTER_HINTS
+    };
+    let transport_labels: Vec<&str> = transport.split(" · ").collect();
+
+    let (row0, used0) = pack_labels(&pane_labels, first_width);
+    if used0 == pane_labels.len() && columns(transport) <= full_width {
+        return [row0, transport.to_owned()];
+    }
+
+    let all: Vec<&str> = pane_labels
+        .iter()
+        .chain(transport_labels.iter())
+        .copied()
+        .collect();
+    let (flow0, used_all0) = pack_labels(&all, first_width);
+    let (flow1, used_all1) = pack_labels(&all[used_all0..], full_width);
+    if used_all0 + used_all1 == all.len() {
+        return [flow0, flow1];
+    }
+
+    if matches!(app.focus, Focus::Music | Focus::Search) && first_width >= 67 && full_width >= 100 {
+        const ROW0_CORE: [&str; 3] = [
+            "Enter open/play menu",
+            "P playback menu",
+            "a add item or choose queue",
+        ];
+        const ROW1_CORE: [&str; 2] = ["x select track", "A selected replace/add menu"];
+        let controls = "? controls";
+        let mut row0_candidates: Vec<&str> = ROW0_CORE.into_iter().collect();
+        row0_candidates.extend(
+            pane_labels
+                .iter()
+                .copied()
+                .filter(|label| !ROW0_CORE.contains(label) && !ROW1_CORE.contains(label)),
+        );
+        let (row0, _) = pack_labels(&row0_candidates, first_width);
+        let mut row1_candidates: Vec<&str> = ROW1_CORE.into_iter().collect();
+        row1_candidates.extend(
+            transport_labels
+                .into_iter()
+                .filter(|label| *label != controls),
+        );
+        let prefix_width = full_width.saturating_sub(columns(controls) + 3);
+        let (prefix, _) = pack_labels(&row1_candidates, prefix_width);
+        let row1 = if prefix.is_empty() {
+            controls.to_owned()
+        } else {
+            format!("{prefix} · {controls}")
+        };
+        return [row0, row1];
+    }
+
+    let row0 = if first_width < 60 {
+        compact_pane_hint(app).to_owned()
+    } else {
+        row0
+    };
+    let row1 = if columns(transport) <= full_width {
+        transport.to_owned()
+    } else {
+        let controls = "? controls";
+        let rest: Vec<&str> = transport_labels
+            .into_iter()
+            .filter(|label| *label != controls)
+            .collect();
+        let prefix_width = full_width.saturating_sub(columns(controls) + 3);
+        let (prefix, _) = pack_labels(&rest, prefix_width);
+        if prefix.is_empty() {
+            controls.to_owned()
+        } else {
+            format!("{prefix} · {controls}")
+        }
+    };
+    [row0, row1]
 }
 
 /// Rows the spectrum strip takes as part of the player, or none when this run
