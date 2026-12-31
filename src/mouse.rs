@@ -27,6 +27,12 @@ pub enum Spot {
     Pane(Pane),
     /// An entry of a pane, by its index in the whole list.
     Row(Pane, usize),
+    /// Leave the open page, menu or details for what was there before.
+    Back,
+    /// Return from the search results or the queue to the browser.
+    Browser,
+    /// Show the queue, or what it covers when it is already there.
+    Queue,
     /// A label that stands for a key.
     Key(KeyCode),
     Progress,
@@ -132,9 +138,12 @@ pub fn event(app: &mut App, event: MouseEvent) -> Option<Action> {
     let (column, row) = (event.column, event.row);
     match event.kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-            let (_, spot) = app
-                .mouse
-                .at(column, row, |spot| !matches!(spot, Spot::Key(_)))?;
+            let (_, spot) = app.mouse.at(column, row, |spot| {
+                matches!(
+                    spot,
+                    Spot::Pane(_) | Spot::Row(..) | Spot::Progress | Spot::Player
+                )
+            })?;
             wheel(app, spot, event.kind == MouseEventKind::ScrollDown)
         }
         MouseEventKind::Down(MouseButton::Left) => {
@@ -219,6 +228,8 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
     let spot = hit.map(|(_, spot)| spot);
     if let Some(menu) = &mut app.menu {
         return match spot {
+            // From a prompt this leads to the menu it came from.
+            Some(Spot::Back) if menu.prompt.is_some() => Some(press(app, KeyCode::Esc)),
             // A prompt holds something typed, so only its own keys leave it.
             _ if menu.prompt.is_some() => None,
             Some(Spot::Row(Pane::Menu, index)) if index < menu.visible().len() => {
@@ -272,6 +283,23 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
             if pane != Pane::Library {
                 show(app, pane);
             }
+            Some(Action::None)
+        }
+        Spot::Back => {
+            show(app, Pane::Music);
+            app.leave_page();
+            Some(Action::None)
+        }
+        Spot::Browser => {
+            show(app, Pane::Music);
+            Some(Action::None)
+        }
+        Spot::Queue => {
+            app.focus = if app.showing_queue() {
+                app.content
+            } else {
+                Focus::Queue
+            };
             Some(Action::None)
         }
         Spot::Key(code) => Some(press(app, code)),
