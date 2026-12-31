@@ -175,6 +175,8 @@ pub struct Config {
     pub key_hints: bool,
     /// Ask before `q` quits.
     pub confirm_quit: bool,
+    /// Show confirmations and text prompts as centered modal pop-ups.
+    pub modal_popups: bool,
     /// Take clicks and the wheel. Selecting text then needs Shift held.
     pub mouse: bool,
     pub track_action: TrackAction,
@@ -209,6 +211,7 @@ impl Default for Config {
             source: Source::default(),
             key_hints: true,
             confirm_quit: false,
+            modal_popups: true,
             mouse: false,
             track_action: TrackAction::default(),
             library_hidden: Vec::new(),
