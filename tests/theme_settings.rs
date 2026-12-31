@@ -320,6 +320,11 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Favorite playlists",
             "Favorite radio",
             "Browse providers",
+            "Background",
+            "Foreground",
+            "Accent",
+            "Secondary",
+            "Selection",
             "[ Save ]",
         ] {
             let shown = screen(&mut app, width, height).join("\n");
@@ -387,17 +392,17 @@ fn choices_change_with_the_arrows_and_the_mouse() {
 #[test]
 fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
     use ma_tui::settings::{
-        ARRANGEMENT, FORMAT, LIBRARY, NAME, PASSWORD, SAVE, SERVER, TRACK, USERNAME,
+        ARRANGEMENT, COLORS, FORMAT, LIBRARY, NAME, PASSWORD, SAVE, SERVER, TRACK, USERNAME,
     };
     let mut app = with_login();
     let mut press = |code| {
         app.key(KeyEvent::new(code, KeyModifiers::NONE));
         app.settings.as_ref().unwrap().field
     };
-    for expected in [NAME, TRACK, ARRANGEMENT, LIBRARY, SAVE, SERVER] {
+    for expected in [NAME, TRACK, ARRANGEMENT, LIBRARY, COLORS, SAVE, SERVER] {
         assert_eq!(press(KeyCode::Tab), expected);
     }
-    for expected in [SAVE, LIBRARY, ARRANGEMENT, TRACK, NAME, SERVER] {
+    for expected in [SAVE, COLORS, LIBRARY, ARRANGEMENT, TRACK, NAME, SERVER] {
         assert_eq!(press(KeyCode::BackTab), expected);
     }
     assert_eq!(press(KeyCode::Down), USERNAME);
@@ -406,6 +411,7 @@ fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
     assert_eq!(press(KeyCode::Tab), NAME);
     assert_eq!(press(KeyCode::Up), NAME - 1);
     assert_eq!(press(KeyCode::BackTab), SAVE);
+    assert_eq!(press(KeyCode::BackTab), COLORS);
     assert_eq!(press(KeyCode::BackTab), LIBRARY);
     assert_eq!(press(KeyCode::BackTab), ARRANGEMENT);
     assert_eq!(press(KeyCode::BackTab), TRACK);
@@ -479,4 +485,191 @@ fn library_entries_can_be_left_out() {
         app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     }
+}
+
+#[test]
+fn a_palette_of_our_own_wins_over_omarchy() {
+    let home = std::env::temp_dir().join(format!("ma-tui-own-{}", uuid::Uuid::new_v4()));
+    let (state, config) = (home.join("state"), home.join("config"));
+    let paths = theme::paths_in(&home, &state, &config);
+    let write = |dir: std::path::PathBuf, accent: &str| {
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!("background='#010203'\nforeground='#ffffff'\naccent='{accent}'\n");
+        std::fs::write(dir.join("colors.toml"), text).unwrap();
+    };
+    let accent = || {
+        let mut palette = theme::Palette::default();
+        theme::reload(&mut palette, &paths);
+        palette.accent
+    };
+    write(state.join("omarchy/current/theme"), "#0000ff");
+    assert_eq!(accent(), Color::Rgb(0, 0, 255));
+    write(config.join("ma-tui"), "#ff0000");
+    assert_eq!(accent(), Color::Rgb(255, 0, 0));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn any_color_can_be_left_to_the_terminal() {
+    let all = |value: &str| {
+        let keys = [
+            "background",
+            "foreground",
+            "accent",
+            "light_foreground",
+            "selection",
+        ];
+        keys.map(|key| format!("{key} = '{value}'\n")).concat()
+    };
+    for word in ["default", "Transparent", "none", ""] {
+        let palette = Palette::parse(&all(word)).unwrap();
+        for color in [
+            palette.background,
+            palette.foreground,
+            palette.accent,
+            palette.secondary,
+            palette.selection,
+        ] {
+            assert_eq!(color, Color::Reset);
+        }
+        // What the colours marked can still be told apart.
+        assert_ne!(palette.filled(), ratatui::style::Style::default());
+        assert_ne!(palette.selected(), ratatui::style::Style::default());
+    }
+    assert!(Palette::parse(&all("see-through")).is_none());
+
+    // Text on the accent stays readable without a background to write it in.
+    let on = |accent: &str| {
+        let text = format!("background='default'\nforeground='#ffffff'\naccent='{accent}'\n");
+        Palette::parse(&text).unwrap().filled().fg
+    };
+    assert_eq!(on("#aec6ff"), Some(Color::Black));
+    assert_eq!(on("#102060"), Some(Color::White));
+
+    // Nothing paints the background of the screen, and the cursor shows.
+    for layout in [
+        ma_tui::config::Layout::Classic,
+        ma_tui::config::Layout::Panes,
+    ] {
+        let mut app = App {
+            layout,
+            focus: ma_tui::ui::Focus::Music,
+            palette: Palette::parse(
+                "background='default'\nforeground='#ffffff'\naccent='#aec6ff'\nselection='#353535'\n",
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        let backend = ratatui::backend::TestBackend::new(120, 34);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| ma_tui::ui::draw(frame, &mut app))
+            .unwrap();
+        let cells = &terminal.backend().buffer().content;
+        let marked = [Color::Rgb(0xae, 0xc6, 0xff), Color::Rgb(0x35, 0x35, 0x35)];
+        assert!(cells
+            .iter()
+            .all(|cell| cell.bg == Color::Reset || marked.contains(&cell.bg)));
+        assert!(cells.iter().any(|cell| marked.contains(&cell.bg)));
+    }
+}
+
+#[tokio::test]
+async fn custom_colors_edit_validate_save_and_clear_from_settings() {
+    use ma_tui::settings::{Editor, COLOR_ACCENT, COLOR_BACKGROUND};
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = std::env::temp_dir().join(format!("ma-tui-colors-{}", uuid::Uuid::new_v4()));
+    let (state, config_dir) = (home.join("state"), home.join("config"));
+    let paths = theme::paths_in(&home, &state, &config_dir);
+    let own = paths[0].clone();
+    let omarchy = paths[1].clone();
+    let config_path = config_dir.join("ma-tui/config.toml");
+
+    std::fs::create_dir_all(omarchy.parent().unwrap()).unwrap();
+    std::fs::write(
+        &omarchy,
+        "background = '#102030'\nforeground = '#eeeeee'\naccent = '#0055ff'\n",
+    )
+    .unwrap();
+
+    let cfg = Config::default();
+    let mut editor =
+        Editor::new(cfg, Some("tok".into()), &config_path).with_theme_paths(paths.clone());
+    let mut app = App::default();
+    theme::reload(&mut app.palette, &paths);
+    assert_eq!(app.palette.background, Color::Rgb(0x10, 0x20, 0x30));
+
+    async fn save_and_wait(editor: &mut Editor, app: &mut App) {
+        editor.save(app);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.settings.is_some() && std::time::Instant::now() < deadline {
+            let (_, saved) = editor.poll(app);
+            if saved.is_some() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!(
+            "settings save did not complete: {:?}",
+            app.settings.as_ref().map(|s| &s.message)
+        );
+    }
+
+    editor.open(&mut app);
+    // Reject invalid values synchronously without writing colors.toml.
+    app.settings.as_mut().unwrap().field = COLOR_ACCENT;
+    app.paste("not-a-color");
+    editor.save(&mut app);
+    assert!(!own.exists());
+    assert!(!app.settings.as_ref().unwrap().busy);
+    assert!(app.settings.as_ref().unwrap().message.contains("#RRGGBB"));
+
+    // Replace with valid partial overrides and verify live swatches.
+    app.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    app.paste("#ff8800");
+    app.settings.as_mut().unwrap().field = COLOR_BACKGROUND;
+    app.paste("default");
+    let shown = screen(&mut app, 110, 30).join("\n");
+    assert!(shown.contains("░░ default"), "{shown}");
+    assert!(shown.contains("██ #ff8800"), "{shown}");
+
+    save_and_wait(&mut editor, &mut app).await;
+    assert!(own.exists());
+    assert_eq!(
+        std::fs::metadata(&own).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(app.palette.background, Color::Reset);
+    assert_eq!(app.palette.accent, Color::Rgb(0xff, 0x88, 0x00));
+    assert_eq!(app.palette.foreground, Color::Rgb(0xee, 0xee, 0xee));
+
+    // Reopening pre-populates only the overridden fields.
+    editor.open(&mut app);
+    {
+        let colors = &app.settings.as_ref().unwrap().colors;
+        assert_eq!(colors.background, "default");
+        assert_eq!(colors.accent, "#ff8800");
+        assert!(colors.foreground.is_empty());
+        assert!(colors.secondary.is_empty());
+        assert!(colors.selection.is_empty());
+    }
+
+    // Clearing all custom fields removes colors.toml and restores Omarchy.
+    for field in [COLOR_BACKGROUND, COLOR_ACCENT] {
+        app.settings.as_mut().unwrap().field = field;
+        app.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    }
+    save_and_wait(&mut editor, &mut app).await;
+    assert!(!own.exists());
+    assert_eq!(app.palette.background, Color::Rgb(0x10, 0x20, 0x30));
+    assert_eq!(app.palette.accent, Color::Rgb(0x00, 0x55, 0xff));
+
+    // Without an Omarchy file, saving blank restores Palette::default().
+    std::fs::remove_file(&omarchy).unwrap();
+    editor.open(&mut app);
+    save_and_wait(&mut editor, &mut app).await;
+    assert_eq!(app.palette, Palette::default());
+
+    std::fs::remove_dir_all(home).unwrap();
 }

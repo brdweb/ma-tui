@@ -23,7 +23,7 @@ use crate::theme::Palette;
 use parking_lot::Mutex;
 use ratatui::{
     layout::Rect,
-    style::Style,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -533,15 +533,20 @@ pub fn render(
             let peak_row = (peak * height as f32).min(height as f32 - 0.001) as usize;
             // An unlit segment is drawn rather than left blank: the dim column
             // it forms is what makes the lit part read as a level.
+            let mut segment = SEGMENT;
             let style = if from_bottom < lit {
                 Style::default().fg(palette.accent)
             } else if peak > 0.0 && peak_row == from_bottom {
                 // The peak lingers as a ghost segment above its own bar.
                 Style::default().fg(palette.secondary)
             } else {
+                // One in a transparent colour is not there at all.
+                if palette.selection == Color::Reset {
+                    segment = " ";
+                }
                 Style::default().fg(palette.selection)
             };
-            spans.push(Span::styled(SEGMENT.repeat(bar), style));
+            spans.push(Span::styled(segment.repeat(bar), style));
         }
         lines.push(Line::from(spans));
     }

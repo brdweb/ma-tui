@@ -4,14 +4,14 @@ use crate::{
         AlbumArt, Config, Layout as Arrangement, LibraryEntry, Spectrum, StreamFormat, TrackAction,
     },
     mouse::{Mouse, Spot},
-    theme::Palette,
+    theme::{CustomColors, Palette},
     ui::{Action, App},
 };
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Paragraph, Wrap},
     Frame,
@@ -40,16 +40,24 @@ pub const MOUSE: usize = 17;
 pub const CONFIRM: usize = 18;
 /// The first of the library's entries, which are a field each.
 pub const LIBRARY: usize = 19;
-pub const SAVE: usize = LIBRARY + LibraryEntry::ALL.len();
+/// Custom colors stored in `~/.config/ma-tui/colors.toml`.
+pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
+pub const COLOR_BACKGROUND: usize = COLORS;
+pub const COLOR_FOREGROUND: usize = COLORS + 1;
+pub const COLOR_ACCENT: usize = COLORS + 2;
+pub const COLOR_SECONDARY: usize = COLORS + 3;
+pub const COLOR_SELECTION: usize = COLORS + 4;
+pub const SAVE: usize = COLORS + 5;
 const FIELDS: usize = SAVE + 1;
 
 /// Each box and the fields in it.
-const BOXES: [(&str, std::ops::Range<usize>); 5] = [
+const BOXES: [(&str, std::ops::Range<usize>); 6] = [
     ("Connection", SERVER..NAME),
     ("This computer as a speaker", NAME..TRACK),
     ("Playback", TRACK..ARRANGEMENT),
     ("Appearance", ARRANGEMENT..LIBRARY),
-    ("Shown in the library", LIBRARY..SAVE),
+    ("Shown in the library", LIBRARY..COLORS),
+    ("Colors", COLORS..SAVE),
 ];
 
 const LABELS: [&str; SAVE] = [
@@ -89,15 +97,21 @@ const LABELS: [&str; SAVE] = [
     "Favorite playlists",
     "Favorite radio",
     "Browse providers",
+    "Background",
+    "Foreground",
+    "Accent",
+    "Secondary",
+    "Selection",
 ];
 /// The column the values start in.
-const LABEL: usize = 20;
+const LABEL: usize = 21;
 
 pub struct Settings {
     pub config: Config,
     pub username: String,
     pub password: String,
     pub token: String,
+    pub colors: CustomColors,
     pub field: usize,
     pub busy: bool,
     pub message: String,
@@ -111,6 +125,8 @@ pub struct Settings {
 fn library_columns(width: u16) -> usize {
     if width >= 100 {
         4
+    } else if width >= 72 {
+        3
     } else {
         2
     }
@@ -153,6 +169,11 @@ impl Settings {
             PASSWORD => &mut self.password,
             TOKEN => &mut self.token,
             NAME => &mut self.config.player_name,
+            COLOR_BACKGROUND => &mut self.colors.background,
+            COLOR_FOREGROUND => &mut self.colors.foreground,
+            COLOR_ACCENT => &mut self.colors.accent,
+            COLOR_SECONDARY => &mut self.colors.secondary,
+            COLOR_SELECTION => &mut self.colors.selection,
             _ => return None,
         })
     }
@@ -175,6 +196,7 @@ impl Settings {
             username: String::new(),
             password: String::new(),
             token: String::new(),
+            colors: CustomColors::default(),
             field: SERVER,
             busy: false,
             message: String::new(),
@@ -263,7 +285,7 @@ impl Settings {
             HINTS => config.key_hints = !config.key_hints,
             MOUSE => config.mouse = !config.mouse,
             CONFIRM => config.confirm_quit = !config.confirm_quit,
-            LIBRARY..SAVE => {
+            LIBRARY..COLORS => {
                 let entry = LibraryEntry::ALL[self.field - LIBRARY];
                 let hidden = &mut config.library_hidden;
                 if hidden.contains(&entry) {
@@ -416,10 +438,15 @@ impl Settings {
             HINTS => on_off(config.key_hints),
             MOUSE => on_off(config.mouse),
             CONFIRM => on_off(config.confirm_quit),
-            LIBRARY..SAVE => {
+            LIBRARY..COLORS => {
                 let entry = &LibraryEntry::ALL[field - LIBRARY];
                 on_off(!config.library_hidden.contains(entry))
             }
+            COLOR_BACKGROUND => self.colors.background.clone(),
+            COLOR_FOREGROUND => self.colors.foreground.clone(),
+            COLOR_ACCENT => self.colors.accent.clone(),
+            COLOR_SECONDARY => self.colors.secondary.clone(),
+            COLOR_SELECTION => self.colors.selection.clone(),
             _ => String::new(),
         }
     }
@@ -448,7 +475,12 @@ impl Settings {
             HINTS => "Name the keys at the bottom of the screen.",
             MOUSE => "Click and scroll in MA-TUI. Selecting text then needs Shift.",
             CONFIRM => "Ask when q is pressed. Ctrl-C always quits at once.",
-            LIBRARY..SAVE => "Whether the library lists this. Nothing is removed from Music Assistant.",
+            LIBRARY..COLORS => "Whether the library lists this. Nothing is removed from Music Assistant.",
+            COLOR_BACKGROUND => "Background override: #RRGGBB, default (transparent), or blank to inherit.",
+            COLOR_FOREGROUND => "Main text override: #RRGGBB, default (terminal text), or blank to inherit.",
+            COLOR_ACCENT => "Accent override for focus and highlights: #RRGGBB, default, or blank to inherit.",
+            COLOR_SECONDARY => "Dim text and border override (light_foreground): #RRGGBB, default, or blank to inherit.",
+            COLOR_SELECTION => "Selected row override: #RRGGBB, default (bold instead of fill), or blank to inherit.",
             _ if self.keeps_login() => "Save and return to the player.",
             _ => "Log in to the server, then save. Nothing is saved if the login fails.",
         }
@@ -465,7 +497,7 @@ impl Settings {
         let selected = self.field == field;
         let dim = Style::default().fg(palette.secondary);
         let base = if selected {
-            Style::default().bg(palette.selection)
+            palette.selected()
         } else {
             Style::default()
         };
@@ -519,13 +551,68 @@ impl Settings {
         frame.render_widget(Paragraph::new(Line::from(line)).style(base), area);
     }
 
+    /// Editable custom color field with a live swatch.
+    fn draw_color_field(
+        &self,
+        frame: &mut Frame,
+        palette: Palette,
+        mouse: &Mouse,
+        area: Rect,
+        field: usize,
+    ) {
+        let selected = self.field == field;
+        let dim = Style::default().fg(palette.secondary);
+        let base = if selected {
+            palette.selected()
+        } else {
+            Style::default()
+        };
+        let strong = if selected {
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        mouse.add(area, Spot::Setting(field));
+        let raw = self.value(field);
+        let swatch = match crate::theme::preview(&raw) {
+            Some(Color::Reset) => Span::styled("░░ ", dim),
+            Some(color) => Span::styled("██ ", Style::default().fg(color)),
+            None if raw.trim().is_empty() => Span::raw("   "),
+            None => Span::styled("?? ", Style::default().fg(palette.accent)),
+        };
+        let width = (area.width as usize).saturating_sub(17);
+        let mut line = vec![
+            Span::styled(
+                format!(" {:<11} ", LABELS[field]),
+                if selected { strong } else { dim },
+            ),
+            swatch,
+        ];
+        let shown = if selected {
+            tail(&raw, width)
+        } else {
+            crate::ui::fit_columns(&raw, width)
+        };
+        if shown.is_empty() && !selected {
+            line.push(Span::styled("inherit", dim.add_modifier(Modifier::ITALIC)));
+        } else {
+            line.push(Span::raw(shown));
+            if selected {
+                line.push(Span::styled("▏", strong));
+            }
+        }
+        frame.render_widget(Paragraph::new(Line::from(line)).style(base), area);
+    }
+
     /// The library's entries are many and short, so they get a mark instead of
     /// a value and more than one column.
     fn draw_entries(&self, frame: &mut Frame, palette: Palette, mouse: &Mouse, area: Rect) {
         let columns = library_columns(area.width + 2);
         let rows = LibraryEntry::ALL.len().div_ceil(columns);
         let parts = Layout::horizontal(vec![Constraint::Fill(1); columns]).split(area);
-        for (index, field) in (LIBRARY..SAVE).enumerate() {
+        for (index, field) in (LIBRARY..COLORS).enumerate() {
             let column = parts[index / rows];
             let cell = Rect {
                 y: column.y + (index % rows) as u16,
@@ -535,8 +622,8 @@ impl Settings {
             .intersection(area);
             let shown = self.value(field) == "on";
             let style = if self.field == field {
-                Style::default()
-                    .bg(palette.selection)
+                palette
+                    .selected()
                     .fg(palette.accent)
                     .add_modifier(Modifier::BOLD)
             } else if shown {
@@ -567,6 +654,12 @@ impl Settings {
         if fields.start == LIBRARY {
             return self.draw_entries(frame, palette, mouse, inner);
         }
+        if fields.start == COLORS {
+            for (row, field) in inner.rows().zip(fields) {
+                self.draw_color_field(frame, palette, mouse, row, field);
+            }
+            return;
+        }
         for (row, field) in inner.rows().zip(fields) {
             self.draw_field(frame, palette, mouse, row, field);
         }
@@ -589,30 +682,43 @@ impl Settings {
             );
             return;
         }
-        let height = |index: usize| {
+        let box_height = |index: usize, width: u16| {
             let fields = &BOXES[index].1;
             let columns = if fields.start == LIBRARY {
-                library_columns(area.width)
+                library_columns(width)
             } else {
                 1
             };
             fields.len().div_ceil(columns) as u16 + 2
         };
-        let library = BOXES.len() - 1;
+        let library = BOXES.len() - 2;
+        let colors = BOXES.len() - 1;
         let in_library = BOXES[library].1.contains(&self.field);
+        let in_colors = BOXES[colors].1.contains(&self.field);
         // What there is to say about those is short.
         let room = area.height - if in_library { 5 } else { 6 };
         // Side by side if there is room, and otherwise as many boxes below one
         // another as fit, the selected field's among them.
         let wide = area.width >= 100;
-        let pairs = (height(0) + height(1)).max(height(2) + height(3));
-        // The library goes below the pairs, or takes their place when it has to.
-        let both = wide && pairs + height(library) <= room;
-        let paired = wide && pairs <= room && (both || !in_library);
-        let total: u16 = match (both, paired) {
-            (true, _) => pairs + height(library),
+        let side_by_side_bottom = area.width >= 110;
+        let color_box_width: u16 = 38;
+        let pairs = (box_height(0, area.width / 2) + box_height(1, area.width / 2))
+            .max(box_height(2, area.width / 2) + box_height(3, area.width / 2));
+        let bottom_height = if side_by_side_bottom {
+            box_height(library, area.width - color_box_width)
+                .max(box_height(colors, color_box_width))
+        } else {
+            box_height(library, area.width) + box_height(colors, area.width)
+        };
+        // The library and colors go below the pairs, or take their place when needed.
+        let all_six = wide && pairs + bottom_height <= room;
+        let paired = wide && pairs <= room && (all_six || (!in_library && !in_colors));
+        let total: u16 = match (all_six, paired) {
+            (true, _) => pairs + bottom_height,
             (_, true) => pairs,
-            _ => (0..BOXES.len()).map(height).sum(),
+            _ => (0..BOXES.len())
+                .map(|index| box_height(index, area.width))
+                .sum(),
         };
         let [title, boxes, buttons, text, keys] = Layout::vertical([
             Constraint::Length(1),
@@ -635,16 +741,30 @@ impl Settings {
         );
 
         let columns: Vec<(Rect, Vec<usize>)> = if paired {
-            let below = Rect {
-                y: boxes.y + pairs,
-                height: boxes.height - pairs,
+            let top = Rect {
+                height: pairs.min(boxes.height),
                 ..boxes
             };
             let [left, right] =
-                Layout::horizontal([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(boxes);
+                Layout::horizontal([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(top);
             let mut columns = vec![(left, vec![0, 1]), (right, vec![2, 3])];
-            if both {
-                columns.push((below, vec![library]));
+            if all_six {
+                let below = Rect {
+                    y: boxes.y + pairs,
+                    height: boxes.height.saturating_sub(pairs),
+                    ..boxes
+                };
+                if side_by_side_bottom {
+                    let [lib_col, color_col] = Layout::horizontal([
+                        Constraint::Min(area.width - color_box_width),
+                        Constraint::Length(color_box_width),
+                    ])
+                    .areas(below);
+                    columns.push((lib_col, vec![library]));
+                    columns.push((color_col, vec![colors]));
+                } else {
+                    columns.push((below, vec![library, colors]));
+                }
             }
             columns
         } else {
@@ -653,22 +773,23 @@ impl Settings {
                 .position(|(_, fields)| fields.contains(&self.field))
                 .unwrap_or(BOXES.len() - 1);
             let mut first = current;
-            let mut used = height(current);
-            while first > 0 && used + height(first - 1) <= boxes.height {
+            let mut used = box_height(current, boxes.width);
+            while first > 0 && used + box_height(first - 1, boxes.width) <= boxes.height {
                 first -= 1;
-                used += height(first);
+                used += box_height(first, boxes.width);
             }
             vec![(boxes, (first..BOXES.len()).collect())]
         };
         for (column, shown) in columns {
             let mut y = column.y;
             for index in shown {
-                if y + height(index) > column.bottom() {
+                let h = box_height(index, column.width);
+                if y + h > column.bottom() {
                     break;
                 }
                 let area = Rect {
                     y,
-                    height: height(index),
+                    height: h,
                     ..column
                 };
                 self.draw_box(frame, palette, mouse, area, index);
@@ -687,7 +808,7 @@ impl Settings {
                 save,
                 Spot::Setting(SAVE),
                 if self.field == SAVE {
-                    strong.bg(palette.selection)
+                    strong.patch(palette.selected())
                 } else {
                     Style::default()
                 },
@@ -719,8 +840,10 @@ impl Settings {
             },
         );
         let hint = match self.field {
-            SERVER..=NAME => "↑/↓ move · Tab next panel · Ctrl-U clear · Ctrl-S save · Esc cancel",
-            LIBRARY..SAVE => {
+            SERVER..=NAME | COLORS..SAVE => {
+                "↑/↓ move · Tab next panel · Ctrl-U clear · Ctrl-S save · Esc cancel"
+            }
+            LIBRARY..COLORS => {
                 "↑/↓ move · Space show or hide · Tab next panel · Ctrl-S save · Esc cancel"
             }
             SAVE => "Enter save · Tab next panel · Esc cancel",
@@ -771,6 +894,7 @@ pub struct Editor {
     config: Config,
     token: Option<String>,
     path: std::path::PathBuf,
+    theme_paths: Vec<std::path::PathBuf>,
     updates: std::sync::mpsc::Receiver<Update>,
     sender: std::sync::mpsc::Sender<Update>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
@@ -789,10 +913,17 @@ impl Editor {
             config,
             token,
             path: path.to_owned(),
+            theme_paths: crate::theme::paths(),
             updates,
             sender,
             tasks: Vec::new(),
         }
+    }
+
+    /// Override the palette search paths (used by tests to stay isolated).
+    pub fn with_theme_paths(mut self, paths: Vec<std::path::PathBuf>) -> Self {
+        self.theme_paths = paths;
+        self
     }
 
     /// The configuration as last saved.
@@ -809,6 +940,9 @@ impl Editor {
     pub fn open(&mut self, app: &mut App) {
         let mut settings = Settings::new(self.config.clone());
         settings.saved = self.token.is_some().then(|| self.config.server.clone());
+        if let Some(path) = self.theme_paths.first() {
+            settings.colors = CustomColors::load(path);
+        }
         app.settings = Some(settings);
         let sender = self.sender.clone();
         self.tasks.push(tokio::spawn(async move {
@@ -827,7 +961,13 @@ impl Editor {
         let Some(settings) = app.settings.as_mut().filter(|settings| !settings.busy) else {
             return;
         };
+        if let Err(message) = settings.colors.validate() {
+            settings.message = message.into();
+            return;
+        }
         let config = settings.config.clone();
+        let colors = settings.colors.clone();
+        let theme_path = self.theme_paths.first().cloned();
         // Keep the form intact while testing. A failed request must remain
         // retryable without re-entering a long token; rendering stays masked.
         let username = settings.username.clone();
@@ -847,12 +987,21 @@ impl Editor {
         }
         .into();
         self.tasks.push(tokio::spawn(async move {
+            let save_colors = || -> Result<()> {
+                if let Some(theme_path) = &theme_path {
+                    colors.save(theme_path)?;
+                } else if !colors.is_empty() {
+                    anyhow::bail!("Could not locate config directory for colors.toml");
+                }
+                Ok(())
+            };
             let result = async {
                 let config = Config::parse(&toml::to_string(&config)?)?;
                 // Not depending on the server here lets everything else be
                 // changed while it is away.
                 if let Some(token) = saved.clone().filter(|_| keep) {
                     config.save(&path)?;
+                    save_colors()?;
                     return Ok((config, token));
                 }
                 let token = if !entered.is_empty() {
@@ -868,6 +1017,7 @@ impl Editor {
                 api.verify().await?;
                 crate::credentials::save(&config.server, &config.player_id, &token).await?;
                 config.save(&path)?;
+                save_colors()?;
                 Ok::<_, anyhow::Error>((config, token))
             }
             .await;
@@ -895,6 +1045,8 @@ impl Editor {
                     self.close(app);
                     self.config = config.clone();
                     self.token = Some(token.clone());
+                    app.palette = Palette::default();
+                    crate::theme::reload(&mut app.palette, &self.theme_paths);
                     return (true, Some((config, token)));
                 }
             }
