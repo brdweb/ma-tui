@@ -1591,6 +1591,44 @@ fn custom_layout_renders_reordered_panes_and_compact_player() {
 }
 
 #[test]
+fn interactive_layout_editor_updates_live_and_restores_on_cancel() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ma_tui::{config::Layout, layout_editor::LayoutEditor};
+    let mut app = ui::App {
+        connected: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Desk".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(50),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let ed = LayoutEditor::open(app.layout, app.custom_layout.clone());
+    app.layout = Layout::Custom;
+    app.custom_layout = Some(ed.tree.clone());
+    app.layout_editor = Some(ed);
+
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    assert_eq!(app.key(key(KeyCode::Tab)), ui::Action::None); // Players
+    assert_eq!(app.key(key(KeyCode::Char(']'))), ui::Action::None); // Swap Players & Queue
+    let rows = render_rows(&mut app, 110, 30);
+    assert!(rows.concat().contains("LAYOUT EDITOR"));
+    let queue_row = rows.iter().position(|r| r.contains("QUEUE")).unwrap();
+    let players_row = rows.iter().position(|r| r.contains("PLAYERS")).unwrap();
+    assert!(queue_row < players_row);
+
+    // Esc cancels and restores original classic layout.
+    assert_eq!(app.key(key(KeyCode::Esc)), ui::Action::None);
+    assert!(app.layout_editor.is_none());
+    assert_eq!(app.layout, Layout::Classic);
+    assert!(app.custom_layout.is_none());
+}
+
+#[test]
 fn classic_filters_music_queue_and_search_locally_and_resets_home_on_b() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ma_tui::music::{Media, Target};

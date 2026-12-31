@@ -250,6 +250,80 @@ impl LayoutNode {
         }
     }
 
+    /// Toggle an optional pane on or off. Never removes `Browser`.
+    pub fn toggle_pane(&mut self, pane: PaneKind) -> bool {
+        if pane == PaneKind::Browser {
+            return false;
+        }
+        if self.panes().contains(&pane) {
+            return self.remove_pane(pane);
+        }
+        match self {
+            Self::Split {
+                ratios, children, ..
+            } => {
+                ratios.push(30);
+                children.push(Self::Pane { pane });
+                true
+            }
+            Self::Pane { pane: current } => {
+                let existing = *current;
+                *self = Self::Split {
+                    axis: Axis::Horizontal,
+                    ratios: vec![70, 30],
+                    children: vec![Self::Pane { pane: existing }, Self::Pane { pane }],
+                };
+                true
+            }
+        }
+    }
+
+    fn remove_pane(&mut self, target: PaneKind) -> bool {
+        let Self::Split {
+            ratios, children, ..
+        } = self
+        else {
+            return false;
+        };
+        if let Some(idx) = children
+            .iter()
+            .position(|child| matches!(child, Self::Pane { pane } if *pane == target))
+        {
+            children.remove(idx);
+            if idx < ratios.len() {
+                ratios.remove(idx);
+            }
+            if children.len() == 1 {
+                *self = children.remove(0);
+            }
+            return true;
+        }
+        for child in children.iter_mut() {
+            if child.remove_pane(target) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Flip `Horizontal` <-> `Vertical` on the split directly containing `pane`.
+    pub fn toggle_axis(&mut self, pane: PaneKind) -> bool {
+        let Self::Split { axis, children, .. } = self else {
+            return false;
+        };
+        if children
+            .iter()
+            .any(|child| matches!(child, Self::Pane { pane: p } if *p == pane))
+        {
+            *axis = match *axis {
+                Axis::Horizontal => Axis::Vertical,
+                Axis::Vertical => Axis::Horizontal,
+            };
+            return true;
+        }
+        children.iter_mut().any(|child| child.toggle_axis(pane))
+    }
+
     /// Adjust the ratio of the direct child containing `pane`, clamped to `10..=90`.
     pub fn adjust_ratio(&mut self, pane: PaneKind, delta: i16) -> bool {
         let Self::Split {
@@ -381,6 +455,12 @@ mod tests {
         assert!(tree.toggle_player_size());
         assert!(tree.panes().contains(&PaneKind::PlayerCompact));
         assert!(tree.adjust_ratio(PaneKind::Browser, 5));
+        assert!(tree.toggle_axis(PaneKind::Queue));
+        assert!(!tree.toggle_pane(PaneKind::Browser));
+        assert!(tree.toggle_pane(PaneKind::Queue));
+        assert!(!tree.panes().contains(&PaneKind::Queue));
+        assert!(tree.toggle_pane(PaneKind::Queue));
+        assert!(tree.panes().contains(&PaneKind::Queue));
         tree.validate().unwrap();
     }
 

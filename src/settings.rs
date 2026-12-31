@@ -988,6 +988,11 @@ impl Editor {
         &self.config
     }
 
+    pub fn set_layout(&mut self, layout: Arrangement, custom: Option<crate::layout::LayoutNode>) {
+        self.config.layout = layout;
+        self.config.custom_layout = custom;
+    }
+
     fn stop(&mut self) {
         for task in self.tasks.drain(..) {
             task.abort();

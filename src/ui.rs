@@ -138,6 +138,10 @@ pub enum Action {
         yes: String,
         action: Box<Action>,
     },
+    /// Open the interactive custom pane layout editor.
+    OpenLayoutEditor,
+    /// Persist a custom pane layout created in the interactive layout editor.
+    SaveLayout(crate::layout::LayoutNode),
     /// Replace the queue with an audiobook, starting at the chapter the
     /// server numbers `chapter`.
     PlayChapter {
@@ -170,6 +174,8 @@ impl Action {
                 | Action::LoadTranscript { .. }
                 | Action::LoadLyrics { .. }
                 | Action::Open(_)
+                | Action::OpenLayoutEditor
+                | Action::SaveLayout(_)
         )
     }
 }
@@ -655,6 +661,26 @@ impl App {
         }
         if let Some(settings) = &mut self.settings {
             return settings.key(key);
+        }
+        if let Some(editor) = &mut self.layout_editor {
+            match editor.key(key) {
+                crate::layout_editor::LayoutEdit::Continue => {
+                    self.custom_layout = Some(editor.tree.clone());
+                }
+                crate::layout_editor::LayoutEdit::Cancel => {
+                    let (layout, custom) = editor.restore();
+                    self.layout = layout;
+                    self.custom_layout = custom;
+                    self.layout_editor = None;
+                }
+                crate::layout_editor::LayoutEdit::Save(tree) => {
+                    self.layout = crate::config::Layout::Custom;
+                    self.custom_layout = Some(tree.clone());
+                    self.layout_editor = None;
+                    return Action::SaveLayout(tree);
+                }
+            }
+            return Action::None;
         }
         if self.menu.is_some() {
             return crate::controls::key(self, key);
@@ -1299,6 +1325,7 @@ pub struct App {
     pub player_buttons: bool,
     pub layout: crate::config::Layout,
     pub custom_layout: Option<crate::layout::LayoutNode>,
+    pub layout_editor: Option<crate::layout_editor::LayoutEditor>,
     pub source: crate::config::Source,
     pub track_action: crate::config::TrackAction,
     /// Where the last frame put things, for the mouse.
@@ -1381,6 +1408,7 @@ impl Default for App {
             player_buttons: false,
             layout: crate::config::Layout::default(),
             custom_layout: None,
+            layout_editor: None,
             source: crate::config::Source::default(),
             track_action: crate::config::TrackAction::default(),
             mouse: crate::mouse::Mouse::default(),
@@ -1461,7 +1489,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     // Big bordered player pane: top/bottom borders (2) + title, artist/time, seek (3)
     // + optional quality, spectrum, gap, and buttons.
     let player_rows = (5 + quality_row + strip + spectrum_gap + button_row).max(cover + 2);
-    let (message_rows, key_hints) = if app.key_hints {
+    let (message_rows, key_hints) = if app.layout_editor.is_some() || app.key_hints {
         (2, Vec::new())
     } else {
         let min_panes = 7 + 1 + player_rows;
@@ -1578,6 +1606,10 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     const REMINDERS: &str = "/ Search · ? Help · F2 Settings";
     let shortcuts_width = columns(REMINDERS);
     let dim = Style::default().fg(palette.secondary);
+    if let Some(editor) = &app.layout_editor {
+        editor.draw_bar(frame, rows[3], palette);
+        return;
+    }
     let first_line_width = if app.key_hints {
         let full_width = rows[3].width as usize;
         let first_width = if !takes_input(app) && full_width >= 80 {
