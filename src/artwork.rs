@@ -93,6 +93,74 @@ impl Art {
         Color::Rgb((r / n) as u8, (g / n) as u8, (b / n) as u8)
     }
 
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
+    /// Export row-major RGBA pixels, area-downscaling if either side exceeds
+    /// `max_side` while preserving aspect ratio.
+    pub fn notification_rgba(&self, max_side: usize) -> Option<(u32, u32, Vec<u8>)> {
+        if self.width == 0 || self.height == 0 || max_side == 0 {
+            return None;
+        }
+        let expected = self.width.checked_mul(self.height)?.checked_mul(3)?;
+        if self.pixels.len() != expected {
+            return None;
+        }
+        if self.width <= max_side && self.height <= max_side {
+            let mut rgba = Vec::with_capacity(self.width.checked_mul(self.height)?.checked_mul(4)?);
+            for rgb in self.pixels.as_chunks::<3>().0 {
+                rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+            return Some((
+                u32::try_from(self.width).ok()?,
+                u32::try_from(self.height).ok()?,
+                rgba,
+            ));
+        }
+        let (width, height) = if self.width >= self.height {
+            let h = ((self.height as u128 * max_side as u128 + (self.width as u128 / 2))
+                / self.width as u128)
+                .max(1) as usize;
+            (max_side, h)
+        } else {
+            let w = ((self.width as u128 * max_side as u128 + (self.height as u128 / 2))
+                / self.height as u128)
+                .max(1) as usize;
+            (w, max_side)
+        };
+        let mut rgba = Vec::with_capacity(width.checked_mul(height)?.checked_mul(4)?);
+        let span = |n: usize, of: usize, total: usize| {
+            (
+                n * total / of,
+                ((n + 1) * total / of).max(n * total / of + 1),
+            )
+        };
+        for y in 0..height {
+            let (y0, y1) = span(y, height, self.height);
+            for x in 0..width {
+                let (x0, x1) = span(x, width, self.width);
+                match self.block(x0, y0, x1, y1) {
+                    Color::Rgb(r, g, b) => rgba.extend_from_slice(&[r, g, b, 255]),
+                    _ => rgba.extend_from_slice(&[0, 0, 0, 255]),
+                }
+            }
+        }
+        Some((
+            u32::try_from(width).ok()?,
+            u32::try_from(height).ok()?,
+            rgba,
+        ))
+    }
+
     /// Render into `columns` by `rows` cells. Each cell is one pixel wide and
     /// two tall, so a square cover wants twice as many columns as rows.
     pub fn half_blocks(&self, columns: u16, rows: u16) -> Vec<Line<'static>> {
@@ -524,4 +592,29 @@ pub fn proxy_id(item: &serde_json::Value) -> Option<String> {
         .filter_map(|image| image["proxy_id"].as_str())
         .find(|id| !id.is_empty())
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid(width: usize, height: usize) -> Art {
+        Art {
+            width,
+            height,
+            pixels: vec![128; width * height * 3],
+        }
+    }
+
+    #[test]
+    fn notification_rgba_preserves_aspect_ratio_and_odd_sizes() {
+        let (w, h, data) = solid(512, 256).notification_rgba(256).unwrap();
+        assert_eq!((w, h, data.len()), (256, 128, 256 * 128 * 4));
+
+        let (w, h, data) = solid(256, 512).notification_rgba(256).unwrap();
+        assert_eq!((w, h, data.len()), (128, 256, 128 * 256 * 4));
+
+        let (w, h, data) = solid(15, 17).notification_rgba(256).unwrap();
+        assert_eq!((w, h, data.len()), (15, 17, 15 * 17 * 4));
+    }
 }
