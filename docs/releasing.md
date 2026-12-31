@@ -119,6 +119,45 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 3.0.0 preparation (2026-12-31)
+
+3.0.0 brings back major quality-of-life improvements and fixes from
+`@RomRider`'s fork (`RomRider/ma-tui`, Jérôme Wiedemann) alongside layout parity
+and notification artwork: the rebuilt two-panel F2 settings screen (all options,
+`Tab`/`Shift-Tab` panel navigation, mouse support, preserved saved credentials
+for offline editing), live display updates without interrupting playback,
+`track_action`, `spectrum = "off"`, `stream_format`, `remember_volume`,
+`confirm_quit`, `audio_details` (default `true`), `braille_seek_bar`,
+`player_buttons`, `library_hidden` entry visibility, custom `colors.toml`
+palettes with transparent backgrounds and an F2 color editor, `F5` instant local
+filtering in both `classic` and `panes`, queue item menu (`P`/right-click) with
+Go to album/artist, `b`/`F3` home reset in `classic`, `Tab` access to the
+library sidebar in `panes`, audio quality and DSP path display in both layouts,
+remaining time and 1-row spectrum–seek gap, `panes` mouse controls and queue
+toggle, streamlined 2-row `classic` bottom hints sharing row 1 with clickable
+`/ Search · ? Help · F2 Settings` reminders (routine `Local audio` removed,
+trouble states on the divider), album art in desktop track notifications
+(`image-data`), 2s post-seek position guard, near-start track-transition hold
+across progress bar and MPRIS, brief queue/playbar hold when switching
+speakers, consistent speaker sorting, clearer offline state, expiring routine
+notices, and quieter visible commands (`#135`–`#152`). No dependencies changed
+since `2.0.0`.
+
+### Candidate evidence
+
+- Built on Arch Linux with `rustc 1.99.1 (58cf8f9c3 2026-10-13)`. `cargo check
+  --offline` updated only `ma-tui`'s own version in `Cargo.lock` (`2.0.0` →
+  `3.0.0`). `cargo fmt --check` and strict Clippy passed, `463` tests passed
+  across `40` binaries with `14` ignored hardware/keyring/preview tests, and
+  `tests/packaging_build_input.py` passed (`13` tests).
+- The optimized `ma-tui 3.0.0` binary passed all six native PTY fixtures
+  (`terminal_smoke.py`, `terminal_smoke.py sigterm`, `terminal_smoke.py hangup`,
+  `connected_smoke.py`, `settings_smoke.py`, and `settings_smoke.py token`)
+  detached from the parent controlling tty (`setsid -w`).
+- `cargo audit` and final release artifact packaging (`MA_TUI_CI_BUILD`, Arch
+  container verification, Flatpak verification, and `packaging/release.py`) wait
+  on the main-branch CI run after merging.
+
 ## 2.0.0 publication (2026-12-31)
 
 - Published [v2.0.0](https://github.com/brdweb/ma-tui/releases/tag/v2.0.0)

@@ -1,5 +1,74 @@
 # Changelog
 
+## 3.0.0 — 2026-12-31
+
+### Acknowledgements
+
+Special thanks to **@RomRider** (Jérôme Wiedemann) for the extensive work on
+`RomRider/ma-tui` that shaped this release — from the rebuilt settings screen,
+custom colors and transparent themes, instant local filtering, audio quality and
+DSP path display, and queue item actions, to the playback stability fixes and
+layout polish brought back upstream.
+
+### Settings and live configuration
+
+- Rebuild the F2 settings screen into a two-panel layout covering every option,
+  with `Tab`/`Shift-Tab` panel navigation, `Up`/`Down` field selection, mouse
+  click and wheel support, and preserved saved credentials so playback and
+  display settings can be edited even while the server is unreachable (#137).
+- Keep playback running while settings are open and apply display changes live
+  without restarting the local audio session (#138).
+- Add `track_action` (`menu`, `play`, `play_from_here`, `play_next`,
+  `add_to_queue`), `spectrum = "off"`, `stream_format` (`pcm16`, `pcm24`,
+  `flac`, `opus`), `remember_volume`, `confirm_quit`, `audio_details`
+  (default `true`), `braille_seek_bar`, `player_buttons`, and `library_hidden`
+  entry visibility — all configurable from F2 settings (#139, #142, #143, #148,
+  #151).
+
+### Custom colors and transparent themes
+
+- Add custom `colors.toml` palettes reloaded live alongside Omarchy themes,
+  support transparent backgrounds (`none`/`transparent`), and add an interactive
+  color editor inside F2 settings (#144).
+
+### Instant filtering, navigation, and layout parity
+
+- Add instant local list filtering (`F5`) for music pages, the queue, and search
+  results in both `panes` and `classic` layouts (#147, #149).
+- Add a queue item menu (`P` / right-click) with Go to album and Go to artist
+  navigation, `b`/`F3` home reset in `classic`, and `Tab` access to the library
+  sidebar in `panes` (#136, #141, #149).
+- Show audio file format and DSP signal path (`bit-perfect`, `levelled`, `DSP`,
+  `crossfade`, playback speed) when `audio_details = true` — directly below the
+  artist name in `classic` and in the play bar border in `panes` — and improve
+  `panes` queue columns (#145, #151).
+- Add optional braille seek bar and clickable player buttons in both layouts,
+  remaining time display, a 1-row gap between the spectrum and seek bar, mouse
+  controls and a queue toggle in `panes`, and single-click speaker selection
+  plus `classic` mouse polish (#146, #148, #149, #151).
+- Streamline the `classic` bottom hints area to two rows total when
+  `key_hints = true`: remove routine `Local audio` status lines (trouble states
+  and connection messages still appear on the bottom divider rule) and share row
+  1 with the clickable `/ Search · ? Help · F2 Settings` reminders (#151, #152).
+
+### Desktop notifications
+
+- Attach playing track album art to desktop track notifications over D-Bus
+  (`image-data`), fetched asynchronously with bounded size/timeout and
+  single-entry caching (#150).
+
+### Playback stability and polish
+
+- Guard against stale pre-seek playback positions for 2 seconds after a seek,
+  hold near-start positions across track transitions on both the progress bar
+  and MPRIS, and isolate `XDG_CONFIG_HOME` in `tests/settings_smoke.py` (#135).
+- Hold the previous speaker's queue and play bar display briefly while a newly
+  selected speaker's queue loads so the view stays steady when switching
+  speakers (#136).
+- Sort players consistently, remember local volume across restarts, clarify
+  offline state, auto-expire routine status notices, quiet visible commands, and
+  show search status indicators (#139, #140).
+
 ## 2.0.0 — 2026-12-30
 
 ### Interface
