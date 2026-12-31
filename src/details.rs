@@ -363,6 +363,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         .as_ref()
         .filter(|details| crate::chapters::playing_uri(&app.queue_details) == details.uri)
         .map(|_| app.elapsed);
+    let back = (app.layout == crate::config::Layout::Classic).then_some(Spot::Back);
     let Some(details) = &mut app.details else {
         return;
     };
@@ -386,7 +387,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         (_, true, false) => "DETAILS · TRANSCRIPT",
         _ => "DETAILS",
     };
-    let area = crate::ui::heading(frame, area, palette, label, true);
+    let area = crate::ui::heading_back(frame, &app.mouse, palette, area, label, true, back);
     // While following, a fixed row under the hints names who is speaking.
     let speaking = Constraint::Length(u16::from(position.is_some() && !details.lyrics));
     let parts = Layout::vertical([Constraint::Length(1), speaking, Constraint::Min(1)]).split(area);

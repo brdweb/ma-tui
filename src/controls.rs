@@ -975,8 +975,17 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Menu));
     let menu = app.menu.as_ref().unwrap();
     let palette = app.palette;
+    let back = (app.layout == crate::config::Layout::Classic).then_some(Spot::Back);
     if let Some(prompt) = &menu.prompt {
-        let area = crate::ui::heading(frame, area, palette, &prompt.label.to_uppercase(), true);
+        let area = crate::ui::heading_back(
+            frame,
+            &app.mouse,
+            palette,
+            area,
+            &prompt.label.to_uppercase(),
+            true,
+            back,
+        );
         frame.render_widget(
             Paragraph::new(format!(
                 "{}▏\n\n{}\n\nEnter applies · Esc cancels",
@@ -994,7 +1003,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         visible.len(),
         menu.entries.len()
     );
-    let area = crate::ui::heading(frame, area, palette, &label, true);
+    let area = crate::ui::heading_back(frame, &app.mouse, palette, area, &label, true, back);
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).split(area);
     let hint = if menu.filtering {
         format!("Filter: {}▏  Esc clears · Enter applies", menu.filter)

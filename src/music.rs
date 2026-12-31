@@ -1933,13 +1933,40 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         format!(" · {} selected", browser.page.selected.len())
     };
-    let area = crate::ui::heading(
-        frame,
-        area,
-        palette,
-        &format!("MUSIC · {}{}{}", browser.page.title, selected, library),
-        app.focus == Focus::Music,
+    let among = app.visible(Focus::Music);
+    let filtered = if app.filter(Focus::Music).is_empty() {
+        String::new()
+    } else {
+        format!(" · {} of {}", among.len(), browser.page.items.len())
+    };
+    let label = format!(
+        "MUSIC · {}{}{}{}",
+        browser.page.title, selected, library, filtered
     );
+    let heading_row = Rect {
+        height: 1.min(area.height),
+        ..area
+    };
+    let focused = app.focus == Focus::Music;
+    let back = (!browser.history.is_empty()).then_some(Spot::Back);
+    let used = if back.is_some() {
+        crate::ui::columns(crate::ui::BACK) + 3 + crate::ui::columns(&label) + 2
+    } else {
+        crate::ui::columns(&label) + 2
+    };
+    let area = crate::ui::heading_back(frame, &app.mouse, palette, area, &label, focused, back);
+    if !browser.filtering && !browser.loading && browser.error.is_empty() {
+        let searched = matches!(
+            &browser.page.target,
+            Target::Library {
+                search: Some(_),
+                ..
+            }
+        );
+        if searched || !browser.page.items.is_empty() {
+            crate::ui::heading_filter(frame, app, heading_row, Pane::Music, focused, used);
+        }
+    }
     if browser.filtering {
         frame.render_widget(
             Paragraph::new(format!(
@@ -1961,7 +1988,16 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         frame.render_widget(Paragraph::new(format!("{message}\n\nEnter opens collections · P chooses playback\nBackspace goes back · r retries")).wrap(ratatui::widgets::Wrap {trim:false}),area);
         return;
     }
-    let items = browser.page.items.iter().map(|m| {
+    if among.is_empty() {
+        frame.render_widget(
+            Paragraph::new("Nothing matches the filter. Esc clears it.")
+                .style(Style::default().fg(palette.secondary)),
+            area,
+        );
+        return;
+    }
+    let items = among.iter().map(|&index| {
+        let m = &browser.page.items[index];
         let marker = if m.selectable_track() {
             if browser.page.selected.contains(&m.uri) {
                 "[x]"
@@ -1986,11 +2022,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             ),
         ])
     });
-    let len = browser.page.items.len();
+    let len = among.len();
+    let selected = among
+        .partition_point(|index| *index < browser.page.cursor)
+        .min(len - 1);
     let offset = app.mouse.offset(Pane::Music, len, area.height as usize / 2);
     let mut state = ListState::default()
         .with_offset(offset)
-        .with_selected(Some(browser.page.cursor));
+        .with_selected(Some(selected));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -1998,5 +2037,6 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         area,
         &mut state,
     );
-    app.mouse.list(Pane::Music, area, state.offset(), 2, len);
+    app.mouse
+        .some_tall(Pane::Music, area, state.offset(), 2, &among);
 }

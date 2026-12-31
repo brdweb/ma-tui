@@ -120,6 +120,21 @@ impl Mouse {
         }
     }
 
+    /// Record multi-row entries that are not all of their list: `among` holds
+    /// the index of each in it.
+    pub fn some_tall(&self, pane: Pane, area: Rect, offset: usize, height: u16, among: &[usize]) {
+        self.offsets[pane as usize].set(offset);
+        let shown = area.height.div_ceil(height.max(1));
+        for (row, index) in (0..shown).zip(among.iter().skip(offset)) {
+            let line = Rect {
+                y: area.y + row * height,
+                height,
+                ..area
+            };
+            self.add(line.intersection(area), Spot::Row(pane, *index));
+        }
+    }
+
     pub fn scrolled(&self, pane: Pane, offset: usize) {
         self.offsets[pane as usize].set(offset);
     }
@@ -286,10 +301,9 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
             if !select(app, pane, index) {
                 return None;
             }
-            // The sidebar is for going somewhere, so one click goes there.
+            // The sidebar and speaker list act on one click.
             // Elsewhere the first click selects and the next one opens.
-            let go = pane == Pane::Library
-                || (pane == Pane::Players && app.layout == crate::config::Layout::Panes);
+            let go = matches!(pane, Pane::Library | Pane::Players);
             // What plays may replace the queue, so a stray click on the row
             // that happens to be selected must not do it.
             let now = Instant::now();

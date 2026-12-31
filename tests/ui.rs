@@ -129,7 +129,10 @@ fn favorite_keys_work_without_a_speaker_or_selected_player() {
         app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL)),
         ui::Action::None
     );
+    assert!(app.narrowing);
     assert!(app.menu.is_none(), "Ctrl-F never opens a favourite menu");
+    assert_eq!(app.key(key(KeyCode::Esc)), ui::Action::None);
+    assert!(!app.narrowing);
 
     app.connected = true;
     app.focus = ui::Focus::Queue;
@@ -1297,5 +1300,160 @@ fn classic_renders_braille_seek_bar_and_player_buttons_when_enabled() {
             expect_buttons,
             "{width}x{height}"
         );
+    }
+}
+
+fn render_rows(app: &mut ui::App, width: u16, height: u16) -> Vec<String> {
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(width as usize)
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+        .collect()
+}
+
+#[test]
+fn classic_shows_quality_dsp_and_remaining_time() {
+    let mut app = ui::App {
+        connected: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Office".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(40),
+            ..Default::default()
+        }],
+        title: "Track".into(),
+        elapsed: 60.0,
+        duration: 180.0,
+        queue_details: serde_json::json!({"current_item": {"streamdetails": {
+            "audio_format": {"content_type": "flac", "sample_rate": 96000, "bit_depth": 24, "channels": 2},
+            "audio_processing": {
+                "queue_processing": {"normalization": {"mode": "dynamic"}},
+                "outputs": [{"output_format": {"content_type": "flac", "sample_rate": 48000, "bit_depth": 16}}]
+            }
+        }}}),
+        ..Default::default()
+    };
+    let rows = render_rows(&mut app, 110, 30);
+    assert!(rows.concat().contains("1:00 / 3:00 (-2:00)"));
+    assert!(rows
+        .iter()
+        .any(|row| row.ends_with("─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled ──")));
+    let narrow = render_rows(&mut app, 50, 16);
+    assert!(narrow
+        .iter()
+        .any(|row| row.ends_with("─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit ──")));
+}
+
+#[test]
+fn classic_filters_music_queue_and_search_locally_and_resets_home_on_b() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ma_tui::music::{Media, Target};
+    let press = |app: &mut ui::App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    let typed = |app: &mut ui::App, text: &str| {
+        for c in text.chars() {
+            app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+    };
+
+    let mut app = ui::App {
+        connected: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            available: true,
+            ..Default::default()
+        }],
+        queue_id: "queue".into(),
+        focus: ui::Focus::Music,
+        content: ui::Focus::Music,
+        ..Default::default()
+    };
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    let mut items: Vec<_> = (0..20)
+        .map(|n| {
+            Media::parse(
+                &serde_json::json!({
+                    "name": format!("Song {n}"), "item_id": n.to_string(),
+                    "provider": "library", "uri": format!("library://track/{n}")
+                }),
+                "track",
+            )
+        })
+        .collect();
+    items[5].title = "Déjà Vu".into();
+    let generation = app.music.generation;
+    app.music.apply(generation, Ok((items, None)));
+
+    app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    assert!(app.narrowing);
+    typed(&mut app, "deja");
+    let text = render_rows(&mut app, 110, 30).concat();
+    assert!(
+        text.contains("1 of 20") && text.contains("Déjà Vu") && !text.contains("Song 1 "),
+        "{text}"
+    );
+    assert_eq!(app.music.page.cursor, 5);
+    press(&mut app, KeyCode::Enter);
+    let depth = app.music.history.len();
+    press(&mut app, KeyCode::Esc);
+    assert!(app.filter(ui::Focus::Music).is_empty() && app.music.history.len() == depth);
+    press(&mut app, KeyCode::Char('b'));
+    assert!(app.music.page.target == Target::Home);
+
+    app.queue = (0..20)
+        .map(|n| ui::TrackView {
+            id: format!("id{n}"),
+            title: format!("Queued {n}"),
+            artist: if n == 11 { "Björk" } else { "Other" }.into(),
+            ..Default::default()
+        })
+        .collect();
+    app.focus = ui::Focus::Queue;
+    press(&mut app, KeyCode::F(5));
+    typed(&mut app, "bjork");
+    press(&mut app, KeyCode::Enter);
+    let text = render_rows(&mut app, 110, 30).concat();
+    assert!(text.contains("QUEUE · 1 OF 20") && text.contains("12  Queued 11"));
+    assert_eq!(app.queue_cursor, 11);
+    let removed = press(&mut app, KeyCode::Delete);
+    assert!(matches!(
+        removed,
+        ui::Action::Command(ma_tui::controls::Command::Queue { name: "delete_item", args, .. })
+            if args == serde_json::json!({"item_id_or_index": "id11"})
+    ));
+    press(&mut app, KeyCode::F(5));
+    typed(&mut app, "zzz");
+    press(&mut app, KeyCode::Enter);
+    assert!(render_rows(&mut app, 110, 30)
+        .concat()
+        .contains("Nothing matches the filter"));
+    assert!(press(&mut app, KeyCode::Delete) == ui::Action::None);
+
+    app.results = vec![
+        ui::TrackView {
+            title: "Red".into(),
+            ..Default::default()
+        },
+        ui::TrackView {
+            title: "Blue".into(),
+            ..Default::default()
+        },
+    ];
+    (app.focus, app.content) = (ui::Focus::Search, ui::Focus::Search);
+    press(&mut app, KeyCode::F(5));
+    typed(&mut app, "blue");
+    let text = render_rows(&mut app, 110, 30).concat();
+    assert!(text.contains("SEARCH · 1 OF 2") && text.contains("Blue") && !text.contains("Red"));
+
+    for (width, height) in [(50, 16), (80, 24), (110, 30), (280, 70)] {
+        render_rows(&mut app, width, height);
     }
 }
