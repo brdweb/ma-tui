@@ -1,0 +1,264 @@
+//! Clicks and the wheel, aimed at what the last frame drew. All names invented.
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ma_tui::{
+    config::Layout,
+    controls::Command,
+    mouse,
+    music::{Media, Target},
+    ui::{self, Action, App, Focus, PlayerView, TrackView},
+};
+use serde_json::json;
+
+fn app(layout: Layout) -> App {
+    let player = |id: &str| PlayerView {
+        id: id.into(),
+        name: format!("Speaker {id}"),
+        available: true,
+        state: "playing".into(),
+        volume: Some(20),
+        ..Default::default()
+    };
+    App {
+        layout,
+        connected: true,
+        focus: Focus::Music,
+        selected_id: Some("one".into()),
+        players: vec![player("one"), player("two")],
+        title: "Now this".into(),
+        elapsed: 10.0,
+        duration: 200.0,
+        queue_id: "queue".into(),
+        queue: (0..60)
+            .map(|index| TrackView {
+                id: format!("id{index}"),
+                title: format!("Queued {index:02}"),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn screen(app: &mut App) -> Vec<String> {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 34)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+    let cells = &terminal.backend().buffer().content;
+    cells
+        .chunks(120)
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+        .collect()
+}
+
+/// Draw, then send `kind` to the first cell of `text`.
+fn send(app: &mut App, text: &str, kind: MouseEventKind) -> Option<Action> {
+    let rows = screen(app);
+    let (row, column) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(row, line)| {
+            let byte = line.find(text)?;
+            Some((row, line[..byte].chars().count()))
+        })
+        .unwrap_or_else(|| panic!("{text} is not on screen:\n{}", rows.join("\n")));
+    at(app, column as u16, row as u16, kind)
+}
+
+fn at(app: &mut App, column: u16, row: u16, kind: MouseEventKind) -> Option<Action> {
+    let modifiers = KeyModifiers::NONE;
+    mouse::event(
+        app,
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers,
+        },
+    )
+}
+
+const CLICK: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+const RIGHT: MouseEventKind = MouseEventKind::Down(MouseButton::Right);
+
+fn plays(action: Option<Action>, item: &str) -> bool {
+    matches!(action, Some(Action::Command(Command::Queue { name: "play_index", args, .. }))
+        if args["index"] == item)
+}
+
+#[test]
+fn a_click_selects_and_the_next_one_opens() {
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        assert!(send(&mut app, "Queued 03", CLICK) == Some(Action::None));
+        assert!(app.focus == Focus::Queue);
+        assert_eq!(app.queue_cursor, 3);
+        assert!(plays(send(&mut app, "Queued 03", CLICK), "id3"));
+        // Another row is only selected.
+        assert!(send(&mut app, "Queued 01", CLICK) == Some(Action::None));
+        assert_eq!(app.queue_cursor, 1);
+    }
+}
+
+/// A list that scrolled to its cursor afresh on every frame would move under
+/// the pointer, so a second click would land on another row.
+#[test]
+fn a_click_in_a_scrolled_list_does_not_move_the_list() {
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        app.focus = Focus::Queue;
+        app.queue_cursor = 40;
+        let before = screen(&mut app);
+        let line = |rows: &[String]| rows.iter().position(|row| row.contains("Queued 39"));
+        send(&mut app, "Queued 39", CLICK);
+        assert_eq!(app.queue_cursor, 39);
+        assert_eq!(line(&screen(&mut app)), line(&before));
+        assert!(plays(send(&mut app, "Queued 39", CLICK), "id39"));
+    }
+}
+
+#[test]
+fn the_wheel_moves_the_list_under_the_pointer_without_taking_the_keys() {
+    let mut app = app(Layout::Panes);
+    send(&mut app, "Queued 03", MouseEventKind::ScrollDown);
+    assert_eq!(app.queue_cursor, 3);
+    assert!(app.focus == Focus::Music);
+    send(&mut app, "Queued 03", MouseEventKind::ScrollUp);
+    send(&mut app, "Queued 03", MouseEventKind::ScrollUp);
+    assert_eq!(app.queue_cursor, 0);
+    assert!(send(&mut app, "Queued 03", MouseEventKind::Moved).is_none());
+}
+
+#[test]
+fn one_click_in_the_sidebar_goes_there() {
+    let mut app = app(Layout::Panes);
+    let opened = send(&mut app, "Recently added", CLICK);
+    assert!(
+        matches!(opened, Some(Action::Browse { target, .. }) if target == Target::RecentlyAdded)
+    );
+    // From inside a page it replaces the path rather than adding to it.
+    let opened = send(&mut app, "Recently played", CLICK);
+    assert!(
+        matches!(opened, Some(Action::Browse { target, .. }) if target == Target::RecentlyPlayed)
+    );
+    assert_eq!(app.music.history.len(), 1);
+
+    let chosen = send(&mut app, "Speaker two", CLICK);
+    assert!(matches!(chosen, Some(Action::Select(id)) if id == "two"));
+}
+
+#[test]
+fn the_player_seeks_pauses_and_changes_volume() {
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        let rows = screen(&mut app);
+        let volume = send(&mut app, "Now this", MouseEventKind::ScrollUp);
+        assert!(matches!(
+            volume,
+            Some(Action::Command(Command::Player {
+                name: "volume_up",
+                ..
+            }))
+        ));
+        let label = if layout == Layout::Panes {
+            "▶ Now this"
+        } else {
+            "▶ PLAYING"
+        };
+        assert!(send(&mut app, label, CLICK) == Some(Action::Toggle));
+
+        // The middle of the bar is the middle of the track.
+        let (row, start, width) = if layout == Layout::Panes {
+            let row = rows.iter().position(|row| row.contains("(-")).unwrap();
+            let bar = |c: &char| matches!(c, '━' | '─');
+            let start = rows[row].chars().position(|c| bar(&c)).unwrap();
+            (row, start, rows[row].chars().filter(bar).count())
+        } else {
+            let row = rows
+                .iter()
+                .position(|row| row.contains("▶ PLAYING"))
+                .unwrap();
+            (row, 12, 120 - 24)
+        };
+        let middle = (start + width / 2) as u16;
+        let Some(Action::Seek(position)) = at(&mut app, middle, row as u16, CLICK) else {
+            panic!("a click on the bar seeks");
+        };
+        assert!((position - 100.0).abs() < 2.0, "{position}");
+
+        app.players[0].available = false;
+        screen(&mut app);
+        assert!(at(&mut app, middle, row as u16, CLICK).is_none());
+    }
+}
+
+#[test]
+fn the_labels_of_the_play_bar_are_buttons() {
+    let mut app = app(Layout::Panes);
+    for (label, command) in [("Shuffle: Off", "shuffle"), ("Repeat: Off", "repeat")] {
+        let action = send(&mut app, label, CLICK);
+        assert!(
+            matches!(action, Some(Action::Command(Command::Queue { name, .. })) if name == command)
+        );
+    }
+    send(&mut app, "Type ?", CLICK);
+    assert!(app.menu.is_some());
+}
+
+#[test]
+fn a_menu_takes_the_click_and_one_outside_only_closes_it() {
+    let mut app = app(Layout::Panes);
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    // Typed text is safe from the wheel, and the volume from a stray turn.
+    assert!(send(&mut app, "Now this", MouseEventKind::ScrollUp).is_none());
+    assert!(send(&mut app, "Playback", CLICK).is_none(), "a heading");
+    let chosen = send(&mut app, "Next track", CLICK);
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    let menu = app.menu.as_ref().unwrap();
+    let next = menu
+        .entries
+        .iter()
+        .find(|entry| entry.label == "Next track");
+    assert!(chosen == next.map(|entry| entry.action.clone()));
+    app.menu = None;
+    send(&mut app, "Type ?", CLICK);
+    send(&mut app, "Next track", CLICK);
+    assert!(app.menu.is_none());
+
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    assert!(send(&mut app, "Speaker two", CLICK) == Some(Action::None));
+    assert!(app.menu.is_none());
+    assert_eq!(app.selected_id.as_deref(), Some("one"));
+}
+
+#[test]
+fn a_right_click_opens_the_playback_menu_of_that_item() {
+    let mut app = app(Layout::Panes);
+    send(&mut app, "Recently added", CLICK);
+    let items = (0..5)
+        .map(|index| {
+            Media::parse(
+                &json!({"name": format!("Song {index}"), "uri": format!("library://track/{index}")}),
+                "track",
+            )
+        })
+        .collect();
+    let generation = app.music.generation;
+    app.music.apply(generation, Ok((items, None)));
+    send(&mut app, "Song 3", RIGHT);
+    assert_eq!(app.music.page.cursor, 3);
+    assert!(app
+        .menu
+        .as_ref()
+        .is_some_and(|menu| menu.title.contains("Song 3")));
+}
+
+#[test]
+fn clicking_the_search_field_starts_a_search_and_never_clears_one() {
+    let mut app = app(Layout::Panes);
+    send(&mut app, "Type /", CLICK);
+    assert!(app.editing);
+    app.query = "abba".into();
+    assert!(send(&mut app, "abba", CLICK).is_none());
+    assert_eq!(app.query, "abba");
+    send(&mut app, "Speaker one", CLICK);
+    assert!(!app.editing);
+}

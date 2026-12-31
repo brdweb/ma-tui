@@ -139,6 +139,13 @@ player at the bottom. The table shows the queue until something is opened, and a
 wide window keeps the queue beside it. Pressing **b** in the table returns to the
 library. The default is `layout = "classic"`; **Layout** in F2 settings changes it.
 
+`mouse = true`, or **Mouse** in F2 settings, turns on the mouse in both layouts.
+It is off by default because selecting text then needs Shift held. A click selects
+a row and a click on the selected row does what Enter does; in the `panes` sidebar
+one click is enough. The wheel moves through the list under the pointer, and
+changes the volume over the player. Click the progress bar to seek, the play state
+to pause or resume, and right-click an item for its playback menu.
+
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
 played**, favorite tracks, albums, artists, playlists and radio, then the

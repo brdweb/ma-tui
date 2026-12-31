@@ -66,10 +66,10 @@ impl Settings {
             return Action::None;
         }
         match key.code {
-            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 10,
-            KeyCode::BackTab | KeyCode::Up => self.field = (self.field + 9) % 10,
-            KeyCode::Enter if self.field == 9 => return Action::SaveSettings,
-            KeyCode::Enter => self.field = (self.field + 1) % 10,
+            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 11,
+            KeyCode::BackTab | KeyCode::Up => self.field = (self.field + 10) % 11,
+            KeyCode::Enter if self.field == 10 => return Action::SaveSettings,
+            KeyCode::Enter => self.field = (self.field + 1) % 11,
             KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if self.field == 5 => {
                 self.config.local_playback = !self.config.local_playback
             }
@@ -92,6 +92,9 @@ impl Settings {
                     crate::config::Layout::Classic => crate::config::Layout::Panes,
                     crate::config::Layout::Panes => crate::config::Layout::Classic,
                 };
+            }
+            KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if self.field == 9 => {
+                self.config.mouse = !self.config.mouse
             }
             _ => {
                 let value = match self.field {
@@ -131,8 +134,8 @@ impl Settings {
             area,
         );
         let rows = Layout::vertical([
-            Constraint::Length(3),
-            Constraint::Length(10),
+            Constraint::Length(2),
+            Constraint::Length(11),
             Constraint::Min(1),
         ])
         .margin(1)
@@ -182,9 +185,13 @@ impl Settings {
                     crate::config::Layout::Panes => "Panes",
                 }
             ),
+            format!(
+                "Mouse (Shift selects text): {}",
+                if self.config.mouse { "Yes" } else { "No" }
+            ),
             "[ Test connection and save login ]".to_owned(),
         ];
-        for (i, row) in Layout::vertical([Constraint::Length(1); 10])
+        for (i, row) in Layout::vertical([Constraint::Length(1); 11])
             .split(rows[1])
             .iter()
             .enumerate()

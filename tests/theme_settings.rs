@@ -64,7 +64,7 @@ fn settings_masks_credentials_and_never_dispatches_playback_shortcuts() {
         assert!(!text.contains("quiet secret"));
     }
     assert_eq!(app.settings.as_ref().unwrap().password, "quiet secret +np");
-    app.settings.as_mut().unwrap().field = 9;
+    app.settings.as_mut().unwrap().field = 10;
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         Action::SaveSettings
@@ -205,4 +205,27 @@ fn settings_change_and_save_the_layout() {
     }
     let text = toml::to_string(&app.settings.as_ref().unwrap().config).unwrap();
     assert_eq!(Config::parse(&text).unwrap().layout, Layout::Panes);
+}
+
+#[test]
+fn the_mouse_is_off_until_it_is_turned_on_in_the_settings() {
+    assert!(!App::default().mouse.enabled);
+    let mut app = App {
+        settings: Some(Settings::new(Config::default())),
+        ..App::default()
+    };
+    let mouse = |app: &App| app.settings.as_ref().unwrap().config.mouse;
+    assert!(!mouse(&app), "the default");
+    app.settings.as_mut().unwrap().field = 9;
+    for (key, expected) in [
+        (KeyCode::Char(' '), true),
+        (KeyCode::Right, false),
+        (KeyCode::Left, true),
+    ] {
+        let action = app.key(KeyEvent::new(key, KeyModifiers::NONE));
+        assert_eq!(action, Action::None);
+        assert_eq!(mouse(&app), expected);
+    }
+    let text = toml::to_string(&app.settings.as_ref().unwrap().config).unwrap();
+    assert!(Config::parse(&text).unwrap().mouse);
 }

@@ -917,6 +917,8 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
 /// cover — pixels written outside the cell grid are not the renderer's to
 /// clear, so not covering them is worth more than repairing them afterwards.
 pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
+    use crate::mouse::{Pane, Spot};
+    app.mouse.add(area, Spot::Pane(Pane::Menu));
     let menu = app.menu.as_ref().unwrap();
     let palette = app.palette;
     if let Some(prompt) = &menu.prompt {
@@ -953,11 +955,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     // entry, so navigation never stops on one.
     let mut items: Vec<ListItem> = Vec::with_capacity(visible.len() + SECTIONS.len());
     let mut selected = None;
+    // The entry on each row, which a heading has none of.
+    let mut entries: Vec<Option<usize>> = Vec::with_capacity(items.capacity());
     let mut section = "";
     for (position, index) in visible.iter().enumerate() {
         let entry = &menu.entries[*index];
         if entry.section != section {
             section = entry.section;
+            entries.push(None);
             items.push(ListItem::new(Line::styled(
                 section.to_string(),
                 Style::default()
@@ -968,9 +973,15 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         if position == menu.cursor {
             selected = Some(items.len());
         }
+        entries.push(Some(position));
         items.push(ListItem::new(Line::from(format!("  {}", entry.label))));
     }
-    let mut state = ListState::default().with_selected(selected);
+    let offset = app
+        .mouse
+        .offset(Pane::Menu, items.len(), rows[1].height as usize);
+    let mut state = ListState::default()
+        .with_offset(offset)
+        .with_selected(selected);
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol("› ")
@@ -978,4 +989,17 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         rows[1],
         &mut state,
     );
+    // Records where the list starts; the entries are not one per row.
+    app.mouse.list(Pane::Menu, rows[1], state.offset(), 1, 0);
+    let shown = entries.iter().skip(state.offset());
+    for (y, entry) in (rows[1].y..rows[1].bottom()).zip(shown) {
+        if let Some(position) = entry {
+            let line = Rect {
+                y,
+                height: 1,
+                ..rows[1]
+            };
+            app.mouse.add(line, Spot::Row(Pane::Menu, *position));
+        }
+    }
 }

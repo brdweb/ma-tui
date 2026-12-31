@@ -8,6 +8,7 @@ use ratatui::{
     Frame,
 };
 
+use crate::mouse::{Pane, Spot};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -916,6 +917,8 @@ pub struct App {
     /// How the spectrum is drawn, from configuration.
     pub spectrum_style: crate::config::Spectrum,
     pub layout: crate::config::Layout,
+    /// Where the last frame put things, for the mouse.
+    pub mouse: crate::mouse::Mouse,
     /// Name the keys at the bottom; off leaves one status line.
     pub key_hints: bool,
     /// Set while drawing when the spectrum is on screen. It is driven by the
@@ -975,6 +978,7 @@ impl Default for App {
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),
             layout: crate::config::Layout::default(),
+            mouse: crate::mouse::Mouse::default(),
             key_hints: true,
             scrolling: false,
             animating: false,
@@ -984,6 +988,7 @@ impl Default for App {
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let palette = app.palette;
+    app.mouse.clear();
     if let Some(settings) = &app.settings {
         settings.draw(frame, palette);
         return;
@@ -1314,6 +1319,7 @@ fn strip_rows(app: &App, height: u16) -> u16 {
 
 /// The player: what is on, what it is doing, and what it sounds like.
 fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
+    app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
     let player = app
@@ -1488,8 +1494,11 @@ fn draw_transport(frame: &mut Frame, app: &App, area: Rect) {
     .split(area);
 
     let dim = Style::default().fg(palette.secondary);
-    // Nothing here is clickable, so buttons would be decoration. The state is
-    // what the row is actually for, and it is said rather than drawn.
+    app.mouse
+        .add(columns[0], Spot::Key(crossterm::event::KeyCode::Char(' ')));
+    app.mouse.add(columns[1], Spot::Progress);
+    // The state is what the row is for, and it is said rather than drawn as
+    // buttons.
     let label = match state {
         "playing" => "PLAYING",
         "paused" => "PAUSED",
@@ -1527,6 +1536,7 @@ fn draw_transport(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
+    app.mouse.add(area, Spot::Pane(Pane::Players));
     let palette = app.palette;
     let area = heading(frame, area, palette, "PLAYERS", app.focus == Focus::Players);
     let items: Vec<ListItem> = app
@@ -1551,7 +1561,11 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
             ])
         })
         .collect();
-    let mut state = ListState::default().with_selected(
+    let len = items.len();
+    let offset = app
+        .mouse
+        .offset(Pane::Players, len, area.height as usize / 2);
+    let mut state = ListState::default().with_offset(offset).with_selected(
         (!app.players.is_empty())
             .then_some(app.player_cursor.min(app.players.len().saturating_sub(1))),
     );
@@ -1562,6 +1576,7 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
         area,
         &mut state,
     );
+    app.mouse.list(Pane::Players, area, state.offset(), 2, len);
 }
 
 /// Track rows: a number, the title over its artist, and a right-aligned state
@@ -1679,12 +1694,14 @@ fn truncate(text: &str, width: usize) -> String {
 
 fn draw_list(
     frame: &mut Frame,
+    app: &App,
+    pane: Pane,
     area: Rect,
     items: Vec<ListItem>,
     cursor: usize,
-    palette: Palette,
     empty: &str,
 ) {
+    let palette = app.palette;
     if items.is_empty() {
         frame.render_widget(
             Paragraph::new(empty).style(Style::default().fg(palette.secondary)),
@@ -1692,8 +1709,10 @@ fn draw_list(
         );
         return;
     }
-    let mut state =
-        ListState::default().with_selected(Some(cursor.min(items.len().saturating_sub(1))));
+    let len = items.len();
+    let mut state = ListState::default()
+        .with_offset(app.mouse.offset(pane, len, area.height as usize / 2))
+        .with_selected(Some(cursor.min(len.saturating_sub(1))));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_style(Style::default().bg(palette.selection))
@@ -1701,6 +1720,7 @@ fn draw_list(
         area,
         &mut state,
     );
+    app.mouse.list(pane, area, state.offset(), 2, len);
 }
 
 /// Column headings for a track table, so the state column is readable as one.
@@ -1717,6 +1737,7 @@ fn columns_header(frame: &mut Frame, area: Rect, palette: Palette, numbered: boo
 }
 
 fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
+    app.mouse.add(area, Spot::Pane(Pane::Queue));
     let palette = app.palette;
     let label = format!("QUEUE · {}", count(app.queue.len(), "item").to_uppercase());
     let area = heading(frame, area, palette, &label, app.focus == Focus::Queue);
@@ -1726,15 +1747,17 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     let body = columns_header(frame, area, palette, true);
     draw_list(
         frame,
+        app,
+        Pane::Queue,
         body,
         track_items(&app.queue, palette, true, playing, body.width, None),
         app.queue_cursor,
-        palette,
         "  Queue is empty or not loaded",
     );
 }
 
 fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
+    app.mouse.add(area, Spot::Pane(Pane::Search));
     let palette = app.palette;
     let label = format!(
         "SEARCH · {}",
@@ -1749,6 +1772,8 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     );
     draw_list(
         frame,
+        app,
+        Pane::Search,
         area,
         track_items(
             &app.results,
@@ -1759,7 +1784,6 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
             Some(&app.search_selection),
         ),
         app.search_cursor,
-        palette,
         "  / search for tracks across providers",
     );
 }

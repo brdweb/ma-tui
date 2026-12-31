@@ -354,6 +354,8 @@ pub fn wrapped(text: &str, width: usize) -> usize {
 
 /// The pane, in the browser column.
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    use crate::mouse::{Pane, Spot};
+    app.mouse.add(area, Spot::Pane(Pane::Details));
     let palette = app.palette;
     // Where playback is in this episode, when it is the one playing.
     let position = app

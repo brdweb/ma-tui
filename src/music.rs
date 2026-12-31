@@ -781,8 +781,21 @@ impl Browser {
         self.error.clear();
         self.page = self.history.pop().unwrap_or_default();
     }
+    /// The library page, wherever it is: open, or under what was opened.
+    pub fn library_mut(&mut self) -> Option<&mut Page> {
+        let page = if self.page.target == Target::Home {
+            &mut self.page
+        } else {
+            self.history.first_mut()?
+        };
+        (page.target == Target::Home).then_some(page)
+    }
+
     /// Leave every open page for the library, keeping its place.
     pub fn home(&mut self) {
+        if self.page.target == Target::Home {
+            return;
+        }
         self.history.truncate(1);
         self.back();
     }
@@ -1650,6 +1663,8 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
 }
 
 pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
+    use crate::mouse::{Pane, Spot};
+    app.mouse.add(area, Spot::Pane(Pane::Music));
     let browser = &app.music;
     let palette = app.palette;
     let library = match &browser.page.target {
@@ -1739,7 +1754,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             ),
         ])
     });
-    let mut state = ListState::default().with_selected(Some(browser.page.cursor));
+    let len = browser.page.items.len();
+    let offset = app.mouse.offset(Pane::Music, len, area.height as usize / 2);
+    let mut state = ListState::default()
+        .with_offset(offset)
+        .with_selected(Some(browser.page.cursor));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -1747,4 +1766,5 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         area,
         &mut state,
     );
+    app.mouse.list(Pane::Music, area, state.offset(), 2, len);
 }

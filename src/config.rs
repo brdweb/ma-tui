@@ -70,6 +70,8 @@ pub struct Config {
     pub layout: Layout,
     /// Name the keys at the bottom of the screen. Off leaves one status line.
     pub key_hints: bool,
+    /// Take clicks and the wheel. Selecting text then needs Shift held.
+    pub mouse: bool,
     /// Expose playback to desktop media keys and bars over D-Bus.
     pub mpris: bool,
     /// Show a desktop notification when the playing track changes.
@@ -90,6 +92,7 @@ impl Default for Config {
             album_art: AlbumArt::default(),
             layout: Layout::default(),
             key_hints: true,
+            mouse: false,
             mpris: true,
             notifications: false,
         }

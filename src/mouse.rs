@@ -1,0 +1,299 @@
+//! Mouse input. Drawing records where things ended up, and a click or a turn
+//! of the wheel becomes the cursor move or key press it stands for, so the
+//! mouse can do nothing the keyboard could not.
+use crate::ui::{Action, App, Focus};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::{Position, Rect};
+use std::cell::{Cell, RefCell};
+
+/// Rows one turn of the wheel moves.
+const WHEEL: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    Library,
+    Players,
+    Music,
+    Queue,
+    Search,
+    Menu,
+    Details,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// Somewhere in a pane, beside its rows.
+    Pane(Pane),
+    /// An entry of a pane, by its index in the whole list.
+    Row(Pane, usize),
+    /// A label that stands for a key.
+    Key(KeyCode),
+    Progress,
+    /// The rest of the player.
+    Player,
+}
+
+/// What the last frame put where. Drawing only borrows the state it draws, so
+/// this is filled through a shared reference.
+pub struct Mouse {
+    pub enabled: bool,
+    spots: RefCell<Vec<(Rect, Spot)>>,
+    /// The first row shown of each pane. A list that forgot it would jump
+    /// under the pointer when a click moves its cursor.
+    offsets: [Cell<usize>; 7],
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl Mouse {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            spots: RefCell::default(),
+            offsets: Default::default(),
+        }
+    }
+
+    pub fn clear(&self) {
+        self.spots.borrow_mut().clear();
+    }
+
+    /// Record a spot. One recorded later is on top.
+    pub fn add(&self, area: Rect, spot: Spot) {
+        self.spots.borrow_mut().push((area, spot));
+    }
+
+    /// The first row to show, never past what fills `visible` rows.
+    pub fn offset(&self, pane: Pane, len: usize, visible: usize) -> usize {
+        self.offsets[pane as usize]
+            .get()
+            .min(len.saturating_sub(visible))
+    }
+
+    /// Record a list of `len` entries, each `height` rows tall, as drawn.
+    pub fn list(&self, pane: Pane, area: Rect, offset: usize, height: u16, len: usize) {
+        self.offsets[pane as usize].set(offset);
+        let shown = area.height.div_ceil(height.max(1));
+        for (row, index) in (0..shown).zip(offset..len) {
+            let line = Rect {
+                y: area.y + row * height,
+                height,
+                ..area
+            };
+            self.add(line.intersection(area), Spot::Row(pane, index));
+        }
+    }
+
+    fn at(&self, column: u16, row: u16, wanted: impl Fn(Spot) -> bool) -> Option<(Rect, Spot)> {
+        let spots = self.spots.borrow();
+        let mut under = spots.iter().rev();
+        under
+            .find(|(area, spot)| area.contains(Position::new(column, row)) && wanted(*spot))
+            .copied()
+    }
+}
+
+fn press(app: &mut App, code: KeyCode) -> Action {
+    app.key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+/// Act on a mouse event. `None` means it changed nothing, so nothing has to be
+/// drawn: moving the pointer sends a steady stream of them.
+pub fn event(app: &mut App, event: MouseEvent) -> Option<Action> {
+    if app.settings.is_some() {
+        return None;
+    }
+    let (column, row) = (event.column, event.row);
+    match event.kind {
+        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+            let (_, spot) = app
+                .mouse
+                .at(column, row, |spot| !matches!(spot, Spot::Key(_)))?;
+            wheel(app, spot, event.kind == MouseEventKind::ScrollDown)
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            let hit = app.mouse.at(column, row, |_| true);
+            click(app, hit, column)
+        }
+        MouseEventKind::Down(MouseButton::Right) => {
+            let (_, spot) = app.mouse.at(column, row, |_| true)?;
+            let Spot::Row(pane @ (Pane::Music | Pane::Search), index) = spot else {
+                return None;
+            };
+            if app.menu.is_some() || app.details.is_some() {
+                return None;
+            }
+            leave_input(app);
+            select(app, pane, index).then(|| press(app, KeyCode::Char('P')))
+        }
+        _ => None,
+    }
+}
+
+fn wheel(app: &mut App, spot: Spot, down: bool) -> Option<Action> {
+    let arrow = if down { KeyCode::Down } else { KeyCode::Up };
+    match spot {
+        Spot::Player | Spot::Progress => {
+            // These would be typed into a menu or a text field.
+            if app.menu.is_some() || app.details.is_some() || app.editing || app.music.filtering {
+                return None;
+            }
+            Some(press(app, KeyCode::Char(if down { '-' } else { '+' })))
+        }
+        Spot::Pane(Pane::Menu) | Spot::Row(Pane::Menu, _) => {
+            if app.menu.as_ref()?.prompt.is_some() {
+                return None;
+            }
+            Some(press(app, arrow))
+        }
+        Spot::Pane(Pane::Details) | Spot::Row(Pane::Details, _) => {
+            app.details.as_ref()?;
+            for _ in 0..WHEEL {
+                press(app, arrow);
+            }
+            Some(Action::None)
+        }
+        Spot::Pane(pane) | Spot::Row(pane, _) => {
+            let (cursor, len) = list(app, pane)?;
+            *cursor = if down {
+                cursor.saturating_add(WHEEL).min(len.saturating_sub(1))
+            } else {
+                cursor.saturating_sub(WHEEL)
+            };
+            Some(Action::None)
+        }
+        Spot::Key(_) => None,
+    }
+}
+
+/// The cursor of a pane's list and how many entries it has.
+fn list(app: &mut App, pane: Pane) -> Option<(&mut usize, usize)> {
+    Some(match pane {
+        Pane::Players => (&mut app.player_cursor, app.players.len()),
+        Pane::Queue => (&mut app.queue_cursor, app.queue.len()),
+        Pane::Search => (&mut app.search_cursor, app.results.len()),
+        Pane::Music => (&mut app.music.page.cursor, app.music.page.items.len()),
+        Pane::Library => {
+            let page = app.music.library_mut()?;
+            (&mut page.cursor, page.items.len())
+        }
+        Pane::Menu | Pane::Details => return None,
+    })
+}
+
+fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action> {
+    let spot = hit.map(|(_, spot)| spot);
+    if let Some(menu) = &mut app.menu {
+        return match spot {
+            // A prompt holds something typed, so only its own keys leave it.
+            _ if menu.prompt.is_some() => None,
+            Some(Spot::Row(Pane::Menu, index)) if index < menu.visible().len() => {
+                menu.cursor = index;
+                Some(press(app, KeyCode::Enter))
+            }
+            Some(Spot::Row(Pane::Menu, _) | Spot::Pane(Pane::Menu)) => None,
+            _ => {
+                app.menu = None;
+                Some(Action::None)
+            }
+        };
+    }
+    if app.details.is_some() {
+        return match spot {
+            Some(Spot::Row(Pane::Details, _) | Spot::Pane(Pane::Details)) => None,
+            _ => Some(press(app, KeyCode::Esc)),
+        };
+    }
+    let (area, spot) = hit?;
+    // Clicking the field being typed in must not start it over.
+    if app.editing && spot == Spot::Key(KeyCode::Char('/')) {
+        return None;
+    }
+    leave_input(app);
+    match spot {
+        Spot::Row(pane, index) => {
+            let again = focus(pane) == Some(app.focus)
+                && list(app, pane).is_some_and(|(cursor, _)| *cursor == index);
+            if !select(app, pane, index) {
+                return None;
+            }
+            // The sidebar is for going somewhere, so one click goes there.
+            // Elsewhere the first click selects and the next one opens.
+            let go = pane == Pane::Library
+                || (pane == Pane::Players && app.layout == crate::config::Layout::Panes);
+            Some(if go || again {
+                press(app, KeyCode::Enter)
+            } else {
+                Action::None
+            })
+        }
+        Spot::Pane(pane) => {
+            // The library only has the keys while it is the open page.
+            if pane != Pane::Library {
+                show(app, pane);
+            }
+            Some(Action::None)
+        }
+        Spot::Key(code) => Some(press(app, code)),
+        Spot::Progress => {
+            let ready = app.connected
+                && app
+                    .players
+                    .iter()
+                    .any(|p| Some(&p.id) == app.selected_id.as_ref() && p.available);
+            if !ready || !app.duration.is_finite() || app.duration <= 0.0 || area.width == 0 {
+                return None;
+            }
+            let part = f64::from(column - area.x) / f64::from(area.width);
+            Some(app.seek_to(part * app.duration))
+        }
+        Spot::Player => None,
+    }
+}
+
+/// Stop typing a search or a filter, as Esc does.
+fn leave_input(app: &mut App) {
+    app.editing = false;
+    if app.music.filtering {
+        app.music.filtering = false;
+        app.music.filter_input.clear();
+    }
+}
+
+fn focus(pane: Pane) -> Option<Focus> {
+    match pane {
+        Pane::Players => Some(Focus::Players),
+        Pane::Queue => Some(Focus::Queue),
+        Pane::Search => Some(Focus::Search),
+        Pane::Music | Pane::Library => Some(Focus::Music),
+        Pane::Menu | Pane::Details => None,
+    }
+}
+
+/// Give a pane the keys.
+fn show(app: &mut App, pane: Pane) {
+    let Some(focus) = focus(pane) else { return };
+    app.focus = focus;
+    if matches!(focus, Focus::Music | Focus::Search) {
+        app.content = focus;
+    }
+}
+
+/// Put the cursor on an entry, unless the list has changed and has none there.
+fn select(app: &mut App, pane: Pane, index: usize) -> bool {
+    if list(app, pane).is_none_or(|(_, len)| index >= len) {
+        return false;
+    }
+    if pane == Pane::Library {
+        app.music.home();
+    }
+    show(app, pane);
+    if let Some((cursor, _)) = list(app, pane) {
+        *cursor = index;
+    }
+    true
+}

@@ -4,10 +4,12 @@
 //! library is the browser's home page, so it stays in the sidebar while what
 //! was opened from it fills the table, and going back leads to it.
 use crate::{
+    mouse::{Pane, Spot},
     music::{Media, Target, PAGE_SIZE},
     theme::Palette,
     ui::{self, App, Focus, TrackView},
 };
+use crossterm::event::KeyCode;
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Modifier, Style},
@@ -118,6 +120,13 @@ fn draw_top(frame: &mut Frame, app: &App, area: Rect) {
         Constraint::Length(12),
     ])
     .split(area);
+    for (area, code) in [
+        (parts[0], KeyCode::Char('/')),
+        (parts[1], KeyCode::Char('?')),
+        (parts[2], KeyCode::F(2)),
+    ] {
+        app.mouse.add(area, Spot::Key(code));
+    }
     let search = pane(frame, parts[0], palette, "Search", app.editing);
     let dim = Style::default().fg(palette.secondary);
     let line = if app.editing {
@@ -148,6 +157,7 @@ fn cursor_style(palette: Palette, focused: bool) -> Style {
 
 /// Rows of a table with an optional header, keeping the cursor in view.
 struct Rows<'a> {
+    pane: Pane,
     header: Vec<&'static str>,
     widths: Vec<Constraint>,
     rows: Vec<Row<'a>>,
@@ -156,8 +166,17 @@ struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    fn draw(self, frame: &mut Frame, area: Rect, palette: Palette) {
+    fn draw(self, frame: &mut Frame, app: &App, area: Rect) {
+        let palette = app.palette;
+        let len = self.rows.len();
+        let head = u16::from(!self.header.is_empty()).min(area.height);
+        let body = Rect {
+            y: area.y + head,
+            height: area.height - head,
+            ..area
+        };
         let mut state = TableState::default()
+            .with_offset(app.mouse.offset(self.pane, len, body.height as usize))
             .with_selected((!self.rows.is_empty()).then(|| self.cursor.min(self.rows.len() - 1)));
         let mut table = Table::new(self.rows, self.widths)
             .column_spacing(2)
@@ -172,6 +191,7 @@ impl Rows<'_> {
             );
         }
         frame.render_stateful_widget(table, area, &mut state);
+        app.mouse.list(self.pane, body, state.offset(), 1, len);
     }
 }
 
@@ -186,6 +206,8 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
 
     let at_home = app.music.page.target == Target::Home;
     let focused = app.focus == Focus::Music && at_home;
+    app.mouse.add(parts[0], Spot::Pane(Pane::Library));
+    app.mouse.add(parts[1], Spot::Pane(Pane::Players));
     let library = pane(frame, parts[0], palette, "Library", focused);
     // The home page holds the cursor while it is current, and is first in the
     // history once something was opened from it.
@@ -196,6 +218,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
     };
     if home.target == Target::Home {
         Rows {
+            pane: Pane::Library,
             header: vec![],
             widths: vec![Constraint::Min(1)],
             rows: home
@@ -206,7 +229,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
             cursor: home.cursor,
             focused,
         }
-        .draw(frame, library, palette);
+        .draw(frame, app, library);
     }
 
     let focused = app.focus == Focus::Players;
@@ -239,6 +262,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         }
     });
     let players = Rows {
+        pane: Pane::Players,
         header: vec![],
         widths: vec![
             Constraint::Length(1),
@@ -255,7 +279,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
             area,
         );
     } else {
-        players.draw(frame, area, palette);
+        players.draw(frame, app, area);
     }
 }
 
@@ -280,6 +304,7 @@ fn notice(frame: &mut Frame, area: Rect, palette: Palette, text: &str) {
 fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Queue;
+    app.mouse.add(area, Spot::Pane(Pane::Queue));
     let title = format!("Queue · {}", app.queue.len());
     let area = pane(frame, area, palette, &title, focused);
     if app.queue.is_empty() {
@@ -325,10 +350,11 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
         header,
         widths,
         rows: rows.collect(),
+        pane: Pane::Queue,
         cursor: app.queue_cursor,
         focused,
     }
-    .draw(frame, area, palette);
+    .draw(frame, app, area);
 }
 
 fn mark(selected: bool, favorite: bool) -> &'static str {
@@ -343,6 +369,7 @@ fn mark(selected: bool, favorite: bool) -> &'static str {
 fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Search && !app.editing;
+    app.mouse.add(area, Spot::Pane(Pane::Search));
     let mut title = format!("Results · {}", app.results.len());
     if !app.search_selection.is_empty() {
         title.push_str(&format!(" · {} selected", app.search_selection.len()));
@@ -362,6 +389,7 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
         ])
     });
     Rows {
+        pane: Pane::Search,
         header: vec!["", "Title", "Artist", "Type"],
         widths: vec![
             Constraint::Length(2),
@@ -373,7 +401,7 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
         cursor: app.search_cursor,
         focused,
     }
-    .draw(frame, area, palette);
+    .draw(frame, app, area);
 }
 
 /// What the browser's title says about the page beside its name.
@@ -405,6 +433,7 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let browser = &app.music;
     let focused = app.focus == Focus::Music;
+    app.mouse.add(area, Spot::Pane(Pane::Music));
     let mut area = pane(frame, area, palette, &listing(app), focused);
     if browser.filtering {
         let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(area);
@@ -494,13 +523,15 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
         header,
         widths,
         rows: rows.collect(),
+        pane: Pane::Music,
         cursor: browser.page.cursor,
         focused,
     }
-    .draw(frame, area, palette);
+    .draw(frame, app, area);
 }
 
 fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
     let player = app
@@ -521,7 +552,22 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
             _ => "Off",
         };
         let shuffle = if shuffle { "On" } else { "Off" };
-        title.push_str(&format!(" | Shuffle: {shuffle} | Repeat: {repeat}"));
+        for (label, key) in [
+            (format!("Shuffle: {shuffle}"), 'z'),
+            (format!("Repeat: {repeat}"), 'l'),
+        ] {
+            title.push_str(" | ");
+            // The title starts after the corner and a space.
+            let label_area = Rect {
+                x: area.x + 2 + ui::columns(&title) as u16,
+                y: area.y,
+                width: label.len() as u16,
+                height: 1,
+            };
+            app.mouse
+                .add(label_area.intersection(area), Spot::Key(KeyCode::Char(key)));
+            title.push_str(&label);
+        }
     }
     match player {
         Some(p) if p.details["volume_muted"] == true => title.push_str(" | Muted"),
@@ -597,6 +643,8 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         text,
     );
 
+    app.mouse
+        .add(Rect { height: 1, ..text }, Spot::Key(KeyCode::Char(' ')));
     let left = (app.duration - app.elapsed).max(0.0);
     let time = format!(
         "{}/{} (-{}) ",
@@ -605,6 +653,14 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         ui::duration(left)
     );
     let bar = (rows[1].width as usize).saturating_sub(ui::columns(&time));
+    app.mouse.add(
+        Rect {
+            x: rows[1].right() - bar as u16,
+            width: bar as u16,
+            ..rows[1]
+        },
+        Spot::Progress,
+    );
     let filled = (ui::progress(app) * bar as f64).round() as usize;
     frame.render_widget(
         Paragraph::new(Line::from(vec![
