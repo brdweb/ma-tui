@@ -302,6 +302,27 @@ notification for each new track while playing, replacing the previous one.
 
 ## Themes
 
+To choose your own colors, or have a tool such as matugen write them, create
+`~/.config/ma-tui/colors.toml` (or edit them directly under **Colors** in **F2**
+Settings):
+
+```toml
+background = "#1a1b26"
+foreground = "#c0caf5"
+accent = "#7aa2f7"
+light_foreground = "#565f89" # dim text and borders
+selection = "#292e42"        # selected row
+```
+
+Any of them can be `"default"` instead (or `"transparent"`, `"none"` or `""`),
+which uses the terminal's own color: `background = "default"` lets the terminal's
+background show through, transparency and all. Partial files override only the
+keys they specify and inherit the rest from Omarchy or the terminal defaults.
+Leaving all five **Colors** fields blank in **F2** Settings removes
+`~/.config/ma-tui/colors.toml` so Omarchy or the terminal defaults apply again
+immediately.
+
+The file wins over any Omarchy theme, and changes show at once. Without it,
 MA-TUI rereads Omarchy's `colors.toml` every 500 ms, supporting both the current
 `~/.local/state/omarchy/current/theme/` layout and the older
 `~/.config/omarchy/current/theme/` one, and keeps the last valid palette while a

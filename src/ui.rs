@@ -1407,10 +1407,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         Paragraph::new(Line::from(vec![
             Span::styled(
                 concat!("  MA-TUI v", env!("CARGO_PKG_VERSION"), "  "),
-                Style::default()
-                    .fg(palette.background)
-                    .bg(palette.accent)
-                    .add_modifier(Modifier::BOLD),
+                palette.filled(),
             ),
             Span::raw(format!("  {mode}")),
             Span::styled(feed, Style::default().fg(palette.secondary)),
@@ -1977,7 +1974,7 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
     );
     frame.render_stateful_widget(
         List::new(items)
-            .highlight_style(Style::default().bg(palette.selection).fg(palette.accent))
+            .highlight_style(palette.selected().fg(palette.accent))
             .highlight_symbol("› "),
         area,
         &mut state,
@@ -2121,7 +2118,7 @@ fn draw_list(
         .with_selected(Some(cursor.min(len.saturating_sub(1))));
     frame.render_stateful_widget(
         List::new(items)
-            .highlight_style(Style::default().bg(palette.selection))
+            .highlight_style(palette.selected())
             .highlight_symbol("› "),
         area,
         &mut state,
@@ -2308,10 +2305,7 @@ pub(crate) fn heading(
     // its heading rather than enlarging it: a bar of colour is findable at a
     // glance in a way a colour change alone is not.
     let style = if active {
-        Style::default()
-            .fg(palette.background)
-            .bg(palette.accent)
-            .add_modifier(Modifier::BOLD)
+        palette.filled()
     } else {
         Style::default()
             .fg(palette.secondary)

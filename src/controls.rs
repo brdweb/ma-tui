@@ -1044,7 +1044,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol("› ")
-            .highlight_style(Style::default().fg(palette.accent).bg(palette.selection)),
+            .highlight_style(palette.selected().fg(palette.accent)),
         rows[1],
         &mut state,
     );
