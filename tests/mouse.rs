@@ -875,3 +875,84 @@ fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filter
     let chosen = send(&mut app, "Speaker two", CLICK);
     assert!(matches!(chosen, Some(Action::Select(id)) if id == "two"));
 }
+
+fn grouped_results(app: &mut App) {
+    app.focus = Focus::Search;
+    app.content = Focus::Search;
+    app.results = [("track", 40), ("album", 3), ("artist", 30), ("podcast", 1)]
+        .iter()
+        .flat_map(|(kind, count)| (0..*count).map(move |index| (kind, index)))
+        .map(|(kind, index)| TrackView {
+            media: Some(Media::parse(
+                &json!({"name": format!("{kind} {index:02}"), "item_id": index.to_string(),
+                    "provider": "library", "uri": format!("library://{kind}/{index}")}),
+                kind,
+            )),
+            title: format!("[{kind}] {index:02}"),
+            artist: "Somebody".into(),
+            ..Default::default()
+        })
+        .collect();
+}
+
+#[test]
+fn each_kind_of_result_has_a_panel() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = app(Layout::Panes);
+    grouped_results(&mut app);
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    let rows = screen(&mut app);
+    let text = rows.concat();
+    for title in ["Tracks · 40", "Albums · 3", "Artists · 30", "Podcasts · 1"] {
+        assert!(text.contains(title), "{title}:\n{}", rows.join("\n"));
+    }
+    assert!(text.contains("track 00 · Somebody") && !text.contains("[album]"));
+
+    // The arrows stay in a panel, and Tab goes through them before it leaves.
+    press(&mut app, KeyCode::End);
+    assert_eq!(app.search_cursor, 39);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.search_cursor, 39);
+    for start in [40, 43, 73] {
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.search_cursor, start);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.search_cursor, start);
+    }
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(app.search_cursor, 43);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert!(app.focus == Focus::Library);
+    press(&mut app, KeyCode::Tab);
+    assert!(app.focus == Focus::Players);
+
+    // A click and the wheel act on the panel under the pointer.
+    send(&mut app, "artist 01", CLICK);
+    assert!(app.focus == Focus::Search);
+    assert_eq!(app.search_cursor, 44);
+    send(&mut app, "album 01", MouseEventKind::ScrollDown);
+    assert_eq!(app.search_cursor, 42);
+    send(&mut app, "artist 02", CLICK);
+    send(&mut app, "artist 02", CLICK);
+    assert!(app.focus == Focus::Music && app.music.page.title.contains("artist 02"));
+}
+
+#[test]
+fn a_small_window_shows_one_panel_of_results() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = app(Layout::Panes);
+    grouped_results(&mut app);
+    let draw = |app: &mut App| {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 16)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+        let cells = &terminal.backend().buffer().content;
+        cells.iter().map(|cell| cell.symbol()).collect::<String>()
+    };
+    let text = draw(&mut app);
+    assert!(text.contains("Tracks · 40 · 1 of 4") && !text.contains("Albums"));
+    app.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let text = draw(&mut app);
+    assert!(text.contains("Albums · 3 · 2 of 4") && text.contains("album 02"));
+}

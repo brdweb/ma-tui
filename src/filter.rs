@@ -132,7 +132,13 @@ impl App {
     /// Move the cursor of a pane by what is shown of it, `by` rows down or up.
     pub fn step(&mut self, focus: Focus, by: isize) {
         self.settle();
-        let rows = self.visible(focus);
+        let mut rows = self.visible(focus);
+        if focus == Focus::Search && self.layout == Layout::Panes {
+            let panel = self.search_panel();
+            if !panel.is_empty() {
+                rows.retain(|row| panel.contains(row));
+            }
+        }
         if let Some(cursor) = self.cursor(focus) {
             let at = rows.partition_point(|row| row < cursor);
             let to = at.saturating_add_signed(by);
