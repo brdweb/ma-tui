@@ -804,12 +804,8 @@ impl App {
             }
             KeyCode::Char('q') => Action::Quit,
             KeyCode::F(3) | KeyCode::Char('b') => {
-                // The library has its own pane there, so asking again from the
-                // table leads to it however deep the page is.
-                if self.layout == crate::config::Layout::Panes
-                    && self.focus == Focus::Music
-                    && self.content == Focus::Music
-                {
+                // Asking again from the browser leads back to the library home.
+                if self.focus == Focus::Music && self.content == Focus::Music {
                     self.music.home();
                 }
                 self.focus = Focus::Music;
@@ -1367,8 +1363,8 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
+    app.settle();
     if app.layout == crate::config::Layout::Panes {
-        app.settle();
         crate::panes::draw(frame, app, area);
         return;
     }
@@ -1415,14 +1411,13 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         (_, true, false) => "  ·  polling".into(),
         _ => String::new(),
     };
+    let badge = concat!("  MA-TUI v", env!("CARGO_PKG_VERSION"), "  ");
+    let left_text = format!("  {mode}");
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(
-                concat!("  MA-TUI v", env!("CARGO_PKG_VERSION"), "  "),
-                palette.filled(),
-            ),
-            Span::raw(format!("  {mode}")),
-            Span::styled(feed, Style::default().fg(palette.secondary)),
+            Span::styled(badge, palette.filled()),
+            Span::raw(left_text.as_str()),
+            Span::styled(feed.as_str(), Style::default().fg(palette.secondary)),
         ]))
         .block(
             Block::default()
@@ -1431,8 +1426,60 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         ),
         rows[0],
     );
+    let left_width = columns(badge) + columns(&left_text) + columns(&feed);
+    let shortcuts = [
+        ("/ Search", crossterm::event::KeyCode::Char('/')),
+        ("? Help", crossterm::event::KeyCode::Char('?')),
+        ("F2 Settings", crossterm::event::KeyCode::F(2)),
+    ];
+    let shortcuts_width = "/ Search · ? Help · F2 Settings".len();
+    if left_width + 3 + shortcuts_width <= rows[0].width as usize {
+        let dim = Style::default().fg(palette.secondary);
+        let mut x = rows[0].right().saturating_sub(shortcuts_width as u16 + 1);
+        for (index, (label, code)) in shortcuts.into_iter().enumerate() {
+            if index > 0 {
+                frame.render_widget(
+                    Paragraph::new(" · ").style(dim),
+                    Rect {
+                        x,
+                        y: rows[0].y,
+                        width: 3,
+                        height: 1,
+                    },
+                );
+                x += 3;
+            }
+            let rect = Rect {
+                x,
+                y: rows[0].y,
+                width: label.len() as u16,
+                height: 1,
+            };
+            frame.render_widget(Paragraph::new(label).style(dim), rect);
+            app.mouse.add(rect, Spot::Key(code));
+            x += rect.width;
+        }
+    }
     draw_now_playing(frame, app, rows[1], strip, button_row);
     rule(frame, rows[2], palette);
+    let quality = crate::presentation::quality(&app.queue_details, app.selected_id.as_deref());
+    let quality = (1..=quality.len())
+        .rev()
+        .map(|parts| quality[..parts].concat())
+        .find(|text| columns(text) + 6 <= rows[2].width as usize);
+    if let Some(quality) = quality {
+        let width = columns(&quality) as u16 + 2;
+        let label = Rect {
+            x: rows[2].right().saturating_sub(width + 2),
+            y: rows[2].y,
+            width,
+            height: 1,
+        };
+        frame.render_widget(
+            Paragraph::new(format!(" {quality} ")).style(Style::default().fg(palette.secondary)),
+            label,
+        );
+    }
     rule(frame, rows[4], palette);
 
     // A divider between the columns rather than a box around each: the panes
@@ -1789,20 +1836,24 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
     .split(area);
 
     // A label row: where it is playing, and how the queue is ordered.
-    let mut order: Vec<String> = Vec::new();
+    let mut order_parts: Vec<(String, crossterm::event::KeyCode)> = Vec::new();
     if !app.queue_id.is_empty() && app.queue_details["is_dynamic"] != true {
-        order.push(format!(
-            "SHUFFLE {}",
-            on_off(app.queue_details["shuffle_enabled"] == true)
+        order_parts.push((
+            format!(
+                "SHUFFLE {}",
+                on_off(app.queue_details["shuffle_enabled"] == true)
+            ),
+            crossterm::event::KeyCode::Char('z'),
         ));
-        order.push(
+        order_parts.push((
             match app.queue_details["repeat_mode"].as_str() {
                 Some("all") => "REPEAT ALL",
                 Some("one") => "REPEAT ONE",
                 _ => "REPEAT OFF",
             }
             .into(),
-        );
+            crossterm::event::KeyCode::Char('l'),
+        ));
     }
     let where_playing = match player {
         Some(p) if !p.available => format!("NOW PLAYING · {} · UNAVAILABLE", p.name.to_uppercase()),
@@ -1811,19 +1862,41 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
     };
     // A running sleep timer goes before the queue's order, and pushes it out
     // where both would leave too little room for the speaker's name.
-    let order = order.join(" · ");
+    let order_width: usize = order_parts
+        .iter()
+        .map(|(label, _)| columns(label))
+        .sum::<usize>()
+        + order_parts.len().saturating_sub(1) * 3;
     let mut right = Vec::new();
-    if let Some(sleep) = &app.sleep {
-        right.push(Span::styled(
-            sleep.clone(),
-            Style::default().fg(palette.accent),
-        ));
-        if columns(sleep) + 3 + columns(&order) + 30 <= rows[0].width as usize && !order.is_empty()
-        {
-            right.push(Span::raw(format!(" · {order}")));
+    let mut mode_spots = Vec::new();
+    let mut offset = 0usize;
+    let show_order = match &app.sleep {
+        Some(sleep) => {
+            right.push(Span::styled(
+                sleep.clone(),
+                Style::default().fg(palette.accent),
+            ));
+            offset = columns(sleep);
+            let fits = offset + 3 + order_width + 30 <= rows[0].width as usize;
+            if fits && !order_parts.is_empty() {
+                right.push(Span::raw(" · "));
+                offset += 3;
+            }
+            fits
         }
-    } else {
-        right.push(Span::raw(order));
+        None => true,
+    };
+    if show_order {
+        for (index, (label, code)) in order_parts.into_iter().enumerate() {
+            if index > 0 {
+                right.push(Span::raw(" · "));
+                offset += 3;
+            }
+            let width = columns(&label);
+            mode_spots.push((offset, width, code));
+            right.push(Span::raw(label));
+            offset += width;
+        }
     }
     let right = Line::from(right);
     let labels = Layout::horizontal([
@@ -1832,17 +1905,31 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
     ])
     .split(rows[0]);
     frame.render_widget(Paragraph::new(where_playing).style(dim), labels[0]);
+    let right_width = right.width() as u16;
     frame.render_widget(
         Paragraph::new(right)
             .style(dim)
             .alignment(ratatui::layout::Alignment::Right),
         labels[1],
     );
+    let start_x = labels[1].right().saturating_sub(right_width);
+    for (offset, width, code) in mode_spots {
+        let spot = Rect {
+            x: start_x.saturating_add(offset as u16),
+            y: labels[1].y,
+            width: width as u16,
+            height: 1,
+        }
+        .intersection(labels[1]);
+        app.mouse.add(spot, Spot::Key(code));
+    }
 
     // The title carries the most weight on screen, so it scrolls rather than
     // being cut off.
     let (title, scrolling) = marquee(&app.title, rows[1].width as usize, app.tick);
     app.scrolling |= scrolling;
+    app.mouse
+        .add(rows[1], Spot::Key(crossterm::event::KeyCode::Char(' ')));
     frame.render_widget(
         Paragraph::new(title).style(Style::default().add_modifier(Modifier::BOLD)),
         rows[1],
@@ -1851,16 +1938,32 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
     // The chapter sits beside the byline, taking at most half of its room.
     let chapter = crate::chapters::label(app.chapters.current(&app.queue_details), app.elapsed)
         .unwrap_or_default();
+    let short_time = format!("{} / {}", duration(app.elapsed), duration(app.duration));
+    let time = if app.duration > 0.0 {
+        let left = (app.duration - app.elapsed).max(0.0);
+        let full = format!("{short_time} (-{})", duration(left));
+        if columns(&full) + 12 <= rows[2].width as usize {
+            full
+        } else {
+            short_time
+        }
+    } else {
+        short_time
+    };
+    let time_width = (columns(&time) as u16)
+        .saturating_add(2)
+        .max(16)
+        .min(rows[2].width.saturating_sub(10));
     // Measured in columns, not characters: a wide name would otherwise be
     // clipped by the layout instead of ending in an ellipsis.
     let chapter_width = (columns(&chapter) as u16)
         .saturating_add(2)
-        .min(rows[2].width.saturating_sub(16) / 2);
+        .min(rows[2].width.saturating_sub(time_width) / 2);
     let chapter = fit_columns(&chapter, chapter_width.saturating_sub(2) as usize);
     let second = Layout::horizontal([
         Constraint::Min(10),
         Constraint::Length(if chapter.is_empty() { 0 } else { chapter_width }),
-        Constraint::Length(16),
+        Constraint::Length(time_width),
     ])
     .split(rows[2]);
     frame.render_widget(Paragraph::new(app.artist.clone()).style(dim), second[0]);
@@ -1871,13 +1974,9 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
         second[1],
     );
     frame.render_widget(
-        Paragraph::new(format!(
-            "{} / {}",
-            duration(app.elapsed),
-            duration(app.duration)
-        ))
-        .style(dim)
-        .alignment(ratatui::layout::Alignment::Right),
+        Paragraph::new(time)
+            .style(dim)
+            .alignment(ratatui::layout::Alignment::Right),
         second[2],
     );
 
@@ -2100,6 +2199,7 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
 /// column carrying either what the item is doing or how long it runs.
 fn track_items<'a>(
     tracks: &'a [TrackView],
+    among: &[usize],
     palette: Palette,
     numbered: bool,
     playing: &str,
@@ -2110,10 +2210,10 @@ fn track_items<'a>(
     let state_width = 8usize;
     let title_width =
         (width as usize).saturating_sub(2 + if numbered { 4 } else { 0 } + state_width);
-    tracks
+    among
         .iter()
-        .enumerate()
-        .map(|(index, track)| {
+        .map(|&index| {
+            let track = &tracks[index];
             let position = if numbered {
                 format!("{:02}  ", index + 1)
             } else {
@@ -2215,7 +2315,7 @@ fn draw_list(
     pane: Pane,
     area: Rect,
     items: Vec<ListItem>,
-    cursor: usize,
+    among: &[usize],
     empty: &str,
 ) {
     let palette = app.palette;
@@ -2227,9 +2327,15 @@ fn draw_list(
         return;
     }
     let len = items.len();
+    let cursor = if pane == Pane::Queue {
+        app.queue_cursor
+    } else {
+        app.search_cursor
+    };
+    let selected = among.partition_point(|index| *index < cursor).min(len - 1);
     let mut state = ListState::default()
         .with_offset(app.mouse.offset(pane, len, area.height as usize / 2))
-        .with_selected(Some(cursor.min(len.saturating_sub(1))));
+        .with_selected(Some(selected));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_style(palette.selected())
@@ -2237,7 +2343,7 @@ fn draw_list(
         area,
         &mut state,
     );
-    app.mouse.list(pane, area, state.offset(), 2, len);
+    app.mouse.some_tall(pane, area, state.offset(), 2, among);
 }
 
 /// Column headings for a track table, so the state column is readable as one.
@@ -2256,20 +2362,45 @@ fn columns_header(frame: &mut Frame, area: Rect, palette: Palette, numbered: boo
 fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Queue));
     let palette = app.palette;
-    let label = format!("QUEUE · {}", count(app.queue.len(), "item").to_uppercase());
-    let area = heading(frame, area, palette, &label, app.focus == Focus::Queue);
+    let among = app.visible(Focus::Queue);
+    let label = if app.filter(Focus::Queue).is_empty() {
+        format!("QUEUE · {}", count(app.queue.len(), "item").to_uppercase())
+    } else {
+        format!("QUEUE · {} OF {}", among.len(), app.queue.len())
+    };
+    let heading_row = Rect {
+        height: 1.min(area.height),
+        ..area
+    };
+    let focused = app.focus == Focus::Queue;
+    let area = heading(frame, area, palette, &label, focused);
+    if !app.queue.is_empty() {
+        heading_filter(
+            frame,
+            app,
+            heading_row,
+            Pane::Queue,
+            focused,
+            columns(&label) + 2,
+        );
+    }
     let playing = app.queue_details["current_item"]["queue_item_id"]
         .as_str()
         .unwrap_or_default();
     let body = columns_header(frame, area, palette, true);
+    let empty = if app.queue.is_empty() {
+        "  Queue is empty or not loaded"
+    } else {
+        "  Nothing matches the filter. Esc clears it."
+    };
     draw_list(
         frame,
         app,
         Pane::Queue,
         body,
-        track_items(&app.queue, palette, true, playing, body.width, None),
-        app.queue_cursor,
-        "  Queue is empty or not loaded",
+        track_items(&app.queue, &among, palette, true, playing, body.width, None),
+        &among,
+        empty,
     );
 }
 
@@ -2304,17 +2435,48 @@ impl Search {
 fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Search));
     let palette = app.palette;
-    let label = format!(
-        "SEARCH · {}",
-        count(app.results.len(), "result").to_uppercase()
-    );
-    let area = heading(
+    let among = app.visible(Focus::Search);
+    let label = if app.filter(Focus::Search).is_empty() {
+        format!(
+            "SEARCH · {}",
+            count(app.results.len(), "result").to_uppercase()
+        )
+    } else {
+        format!("SEARCH · {} OF {}", among.len(), app.results.len())
+    };
+    let heading_row = Rect {
+        height: 1.min(area.height),
+        ..area
+    };
+    let focused = app.focus == Focus::Search || app.editing;
+    let full = format!("{BACK} · {label}");
+    let area = heading_back(
         frame,
-        area,
+        &app.mouse,
         palette,
+        area,
         &label,
-        app.focus == Focus::Search || app.editing,
+        focused,
+        Some(Spot::Browser),
     );
+    if !app.results.is_empty() && !app.editing {
+        heading_filter(
+            frame,
+            app,
+            heading_row,
+            Pane::Search,
+            app.focus == Focus::Search && !app.editing,
+            columns(&full) + 2,
+        );
+    }
+    let empty = if !app.results.is_empty() && among.is_empty() {
+        "  Nothing matches the filter. Esc clears it.".into()
+    } else {
+        app.search.note().map_or_else(
+            || "  / search for tracks across providers".into(),
+            |note| format!("  {note}"),
+        )
+    };
     draw_list(
         frame,
         app,
@@ -2322,17 +2484,15 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
         area,
         track_items(
             &app.results,
+            &among,
             palette,
             false,
             "",
             area.width,
             Some(&app.search_selection),
         ),
-        app.search_cursor,
-        &app.search.note().map_or_else(
-            || "  / search for tracks across providers".into(),
-            |note| format!("  {note}"),
-        ),
+        &among,
+        &empty,
     );
 }
 
@@ -2407,6 +2567,98 @@ fn divider(frame: &mut Frame, area: Rect, palette: Palette) {
 /// boxes anywhere in this interface: a dim label and the space around it do the
 /// separating that borders used to, which is quieter and gives back two columns
 /// and two rows per pane.
+pub(crate) const BACK: &str = "‹ Back";
+
+pub(crate) fn heading_back(
+    frame: &mut Frame,
+    mouse: &crate::mouse::Mouse,
+    palette: Palette,
+    area: Rect,
+    label: &str,
+    active: bool,
+    spot: Option<Spot>,
+) -> Rect {
+    let Some(spot) = spot else {
+        return heading(frame, area, palette, label, active);
+    };
+    let back = Rect {
+        width: (columns(BACK) as u16 + 2).min(area.width),
+        height: 1.min(area.height),
+        ..area
+    };
+    let area = heading(frame, area, palette, &format!("{BACK} · {label}"), active);
+    mouse.add(back, spot);
+    area
+}
+
+pub(crate) fn heading_filter(
+    frame: &mut Frame,
+    app: &App,
+    heading_row: Rect,
+    pane: Pane,
+    focused: bool,
+    used: usize,
+) {
+    if heading_row.width < 12 || heading_row.height == 0 {
+        return;
+    }
+    let focus = match pane {
+        Pane::Queue => Focus::Queue,
+        Pane::Search => Focus::Search,
+        _ => Focus::Music,
+    };
+    let typing = app.narrowing && focused;
+    let filter = app.filter(focus);
+    let searched = pane == Pane::Music
+        && matches!(
+            app.music.page.target,
+            crate::music::Target::Library {
+                search: Some(_),
+                ..
+            }
+        );
+    let free = (heading_row.width as usize).saturating_sub(used);
+    let label = if typing || !filter.is_empty() {
+        let room = free.max(24).min(heading_row.width as usize);
+        let cursor = if typing { "▏" } else { "" };
+        let around = columns(" Filter:  ✕ ") + usize::from(typing);
+        let mut text = filter;
+        while columns(text) > room.saturating_sub(around) {
+            let mut rest = text.chars();
+            rest.next();
+            text = rest.as_str();
+        }
+        format!(" Filter: {text}{cursor} ✕ ")
+    } else if searched {
+        " Filter ✕ ".into()
+    } else {
+        " F5 Filter ".into()
+    };
+    let width = columns(&label);
+    if !typing && filter.is_empty() && used + width + 2 > heading_row.width as usize {
+        return;
+    }
+    let style = if focused {
+        app.palette.filled()
+    } else if !filter.is_empty() || searched {
+        Style::default()
+            .fg(app.palette.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .fg(app.palette.secondary)
+            .add_modifier(Modifier::BOLD)
+    };
+    let shown = (width as u16).min(heading_row.width);
+    let place = Rect {
+        x: heading_row.right() - shown,
+        width: shown,
+        ..heading_row
+    };
+    frame.render_widget(Paragraph::new(label).style(style), place);
+    app.mouse.add(place, Spot::Filter(pane));
+}
+
 pub(crate) fn heading(
     frame: &mut Frame,
     area: Rect,

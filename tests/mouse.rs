@@ -785,3 +785,77 @@ fn the_filter_label_starts_and_clears_a_filter_and_clicks_hit_what_is_shown() {
     let action = send(&mut app, "Filter ✕", CLICK);
     assert!(matches!(action, Some(Action::Browse { target: found, .. }) if found == target(None)));
 }
+
+#[test]
+fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filtered_lists() {
+    let mut app = app(Layout::Classic);
+    // Top bar shortcuts, shuffle/repeat labels, and track title toggle.
+    for (label, command) in [("SHUFFLE OFF", "shuffle"), ("REPEAT OFF", "repeat")] {
+        let action = send(&mut app, label, CLICK);
+        assert!(
+            matches!(action, Some(Action::Command(Command::Queue { name, .. })) if name == command),
+            "{label}: {action:?}"
+        );
+    }
+    assert!(send(&mut app, "Now this", CLICK) == Some(Action::Toggle));
+    send(&mut app, "/ Search", CLICK);
+    assert!(app.editing);
+    app.editing = false;
+    send(&mut app, "? Help", CLICK);
+    assert!(app.menu.is_some());
+    assert!(send(&mut app, "Set volume (0", CLICK).is_some());
+    assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_some()));
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_none()));
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.menu.is_none());
+    assert!(send(&mut app, "F2 Settings", CLICK) == Some(Action::OpenSettings));
+
+    // ‹ Back leaves search results and music pages.
+    app.focus = Focus::Search;
+    app.content = Focus::Search;
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.focus == Focus::Music && app.content == Focus::Music);
+
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    app.details = Some(ma_tui::details::Details {
+        title: "Info".into(),
+        ..Default::default()
+    });
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.details.is_none());
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.music.page.target == Target::Home);
+
+    // Filter label starts/clears filter, and clicks hit underlying indices in 2-row lists.
+    app.focus = Focus::Queue;
+    let rows = screen(&mut app);
+    let (row, line) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, line)| line.contains("QUEUE · ") && line.contains("F5 Filter"))
+        .expect("queue heading shows F5 Filter");
+    let byte = line.find("F5 Filter").unwrap();
+    at(
+        &mut app,
+        line[..byte].chars().count() as u16,
+        row as u16,
+        CLICK,
+    );
+    assert!(app.narrowing);
+    app.paste("1");
+    let left = app.visible(Focus::Queue);
+    assert!(!left.is_empty() && left.len() < app.queue.len());
+    let target = left[1];
+    let title = app.queue[target].title.clone();
+    send(&mut app, &title, CLICK);
+    assert!(!app.narrowing && app.queue_cursor == target);
+    send(&mut app, &title, MouseEventKind::ScrollDown);
+    assert_eq!(app.queue_cursor, *left.get(4).or(left.last()).unwrap());
+    send(&mut app, "Filter: 1", CLICK);
+    assert!(app.filter(Focus::Queue).is_empty());
+
+    // Single-click selects a speaker immediately.
+    let chosen = send(&mut app, "Speaker two", CLICK);
+    assert!(matches!(chosen, Some(Action::Select(id)) if id == "two"));
+}

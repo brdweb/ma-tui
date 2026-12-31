@@ -135,8 +135,9 @@ Music Assistant's current queue-item metadata may add compact file details such
 as `FLAC 96 kHz 24-bit stereo` or `MP3 320 kbps`. Failed and reconnecting
 states show a short fixed connection/output reason, never raw server or driver
 diagnostics.
-The `panes` layout shows the quality of the file in the border of the player,
-whichever speaker plays it. Where Music Assistant reports it, the format sent to
+The player shows the quality of the file in both layouts (on the rule below the
+player in `classic`, in the play bar border in `panes`), whichever speaker plays
+it. Where Music Assistant reports it, the format sent to
 the speaker follows if that is another one, then **bit-perfect** or what was done
 to the sound: **levelled** (volume normalization), **DSP**, **crossfade** and the
 playback speed. The speaker itself may still convert it.
@@ -154,12 +155,14 @@ library. The default is `layout = "classic"`; **Layout** in F2 settings changes 
 `mouse = true`, or **Mouse** in F2 settings, turns on the mouse in both layouts.
 It is off by default because selecting text then needs Shift held. A click selects
 a row and a click on the selected row does what Enter does, except that a track or
-anything else that plays needs a double-click; in the `panes` sidebar one click is
-enough. The wheel moves through the list under the pointer, and changes the volume
-over the player. In the `panes` layout, **‹ Back** in a pane's title leaves it and the
-**Queue** box shows the queue and hides it again. When `player_buttons = true`
-(**Player buttons** in F2 settings), both layouts show transport buttons in the
-player bar. Click the progress bar to seek, the play state to pause or resume,
+anything else that plays needs a double-click; clicking a speaker or a `panes`
+sidebar entry acts on one click. The wheel moves through the list under the
+pointer, and changes the volume over the player. **‹ Back** in a pane's heading
+leaves it in both layouts, and in `panes` the **Queue** box shows the queue and
+hides it again. When `player_buttons = true` (**Player buttons** in F2
+settings), both layouts show transport buttons in the player bar. Click the
+progress bar to seek, the title or play state to pause or resume, shuffle/repeat
+labels to toggle modes, the top shortcuts (`/ Search`, `? Help`, `F2 Settings`),
 and right-click an item for its menu (in the queue or on the player too).
 
 `track_action` sets what Enter and a double-click do with a track, station or
@@ -200,7 +203,7 @@ playback.
 | Left / Right | Seek backward/forward 10 seconds |
 | ( / ) | Previous / next chapter of the playing audiobook or episode; ( restarts the current chapter after its first few seconds |
 | / | Search, starting from the last one; Enter submits, Ctrl-U clears the text, Esc cancels |
-| b / F3 | Open music browser |
+| b / F3 | Open music browser (press again to return to library home) |
 | Enter in music/search | Open a collection/folder, or open a playable item's menu (see `track_action`) |
 | P in music/search | Open the full playback menu for the highlighted item |
 | H in an album or playlist | Replace the queue with it, starting at the highlighted track |
@@ -219,7 +222,7 @@ playback.
 | Backspace in music | Go back, restoring the previous selection; to the search results if the page was opened from them |
 | [ / ] in music | Previous / next library page (100 items per page) |
 | o in music | Cycle the library sort |
-| Ctrl-F / F5 | Filter a library listing on the server; Enter applies, Esc cancels. In the `panes` layout, also narrow an open page, the queue or the search results as you type; Enter keeps the filter, Esc clears it (F5 works in terminals that keep Ctrl-F) |
+| Ctrl-F / F5 | Filter a library listing on the server; Enter applies, Esc cancels. On an open page, the queue or the search results, narrow the loaded list as you type; Enter keeps the filter, Esc clears it (F5 works in terminals that keep Ctrl-F) |
 | F4 | Focus the queue pane |
 | Esc | Leave search, go back in the browser (to the search results if the page was opened from them), or close a menu |
 | Enter in queue | Play highlighted existing queue item |
