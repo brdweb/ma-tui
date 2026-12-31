@@ -177,6 +177,8 @@ pub struct Config {
     pub confirm_quit: bool,
     /// Show confirmations and text prompts as centered modal pop-ups.
     pub modal_popups: bool,
+    /// Check GitHub once a day for a newer MA-TUI release.
+    pub check_updates: bool,
     /// Take clicks and the wheel. Selecting text then needs Shift held.
     pub mouse: bool,
     pub track_action: TrackAction,
@@ -215,6 +217,7 @@ impl Default for Config {
             key_hints: true,
             confirm_quit: false,
             modal_popups: true,
+            check_updates: true,
             mouse: false,
             track_action: TrackAction::default(),
             library_hidden: Vec::new(),

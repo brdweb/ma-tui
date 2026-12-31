@@ -1370,6 +1370,8 @@ pub struct App {
     pub modal_popups: bool,
     /// Keyboard shortcut bindings, from configuration.
     pub keys: crate::keys::Keymap,
+    /// Newer MA-TUI version string reported by the daily release check.
+    pub update_available: Option<String>,
     /// Set while drawing when the spectrum is on screen. It is driven by the
     /// audio rather than by state changes, so it needs frames of its own; the
     /// rest of the interface still costs nothing when nothing has changed.
@@ -1452,6 +1454,7 @@ impl Default for App {
             confirm_quit: false,
             modal_popups: true,
             keys: crate::keys::Keymap::default(),
+            update_available: None,
             scrolling: false,
             animating: false,
         }
@@ -1571,6 +1574,22 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         ])),
         rows[0],
     );
+    if let Some(latest) = &app.update_available {
+        let notice = format!(" Update v{latest} available ");
+        let used = columns(badge) + columns(&left_text) + columns(&feed);
+        let need = columns(&notice);
+        if used + 2 + need <= rows[0].width as usize {
+            frame.render_widget(
+                Paragraph::new(Line::styled(notice, palette.filled())),
+                Rect {
+                    x: rows[0].right() - need as u16,
+                    y: rows[0].y,
+                    width: need as u16,
+                    height: 1,
+                },
+            );
+        }
+    }
 
     let tree = if app.layout == crate::config::Layout::Custom {
         app.custom_layout

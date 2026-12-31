@@ -195,6 +195,21 @@ fn draw_top(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
         app.mouse.add(parts[1], Spot::Queue);
     }
     let search = pane(frame, parts[0], palette, "Search", app.editing);
+    if let Some(latest) = &app.update_available {
+        let notice = format!(" v{latest} ↑ ");
+        let width = ui::columns(&notice) as u16;
+        if parts[0].width > width + 12 {
+            frame.render_widget(
+                Paragraph::new(Line::styled(notice, palette.filled())),
+                Rect {
+                    x: parts[0].right() - width - 1,
+                    y: parts[0].y,
+                    width,
+                    height: 1,
+                },
+            );
+        }
+    }
     let dim = Style::default().fg(palette.secondary);
     let line = if app.editing {
         Line::raw(format!("{}▏", app.query))

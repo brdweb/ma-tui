@@ -250,3 +250,13 @@ fn custom_keys_round_trip_and_validate() {
     );
     assert!(config::Config::parse("player_id = 'test'\n[keys]\nsettings = []\n").is_err());
 }
+
+#[test]
+fn check_updates_defaults_on_and_round_trips() {
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(defaults.check_updates);
+    let off = config::Config::parse("player_id = 'test'\ncheck_updates = false").unwrap();
+    assert!(!off.check_updates);
+    let saved = toml::to_string_pretty(&off).unwrap();
+    assert!(!config::Config::parse(&saved).unwrap().check_updates);
+}

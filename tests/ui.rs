@@ -1815,3 +1815,21 @@ fn custom_keybindings_translate_pressed_keys_and_keep_text_input_literal() {
     );
     assert_eq!(app.query, "q");
 }
+
+#[test]
+fn update_available_badge_renders_in_both_layouts() {
+    for (layout, expected) in [
+        (ma_tui::config::Layout::Classic, "Update v9.9.9 available"),
+        (ma_tui::config::Layout::Panes, "v9.9.9 ↑"),
+    ] {
+        let mut app = ui::App {
+            layout,
+            update_available: Some("9.9.9".into()),
+            ..Default::default()
+        };
+        let text = render_rows(&mut app, 110, 30).concat();
+        assert!(text.contains(expected), "{layout:?} missing {expected}");
+        // Also survives cramped terminals without panicking.
+        render_rows(&mut app, 50, 16);
+    }
+}

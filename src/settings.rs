@@ -44,8 +44,9 @@ pub const HINTS: usize = 20;
 pub const MOUSE: usize = 21;
 pub const CONFIRM: usize = 22;
 pub const MODAL_POPUPS: usize = 23;
+pub const CHECK_UPDATES: usize = 24;
 /// The first of the library's entries, which are a field each.
-pub const LIBRARY: usize = 24;
+pub const LIBRARY: usize = 25;
 /// Custom colors stored in `~/.config/ma-tui/colors.toml`.
 pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
 pub const COLOR_BACKGROUND: usize = COLORS;
@@ -106,6 +107,7 @@ const LABELS: [&str; SAVE] = [
     "Mouse",
     "Ask before quitting",
     "Modal popups",
+    "Check for updates",
     "Continue listening",
     "Unplayed podcasts",
     "Recently added",
@@ -340,6 +342,7 @@ impl Settings {
             MOUSE => config.mouse = !config.mouse,
             CONFIRM => config.confirm_quit = !config.confirm_quit,
             MODAL_POPUPS => config.modal_popups = !config.modal_popups,
+            CHECK_UPDATES => config.check_updates = !config.check_updates,
             LIBRARY..COLORS => {
                 let entry = LibraryEntry::ALL[self.field - LIBRARY];
                 let hidden = &mut config.library_hidden;
@@ -612,6 +615,7 @@ impl Settings {
             MOUSE => on_off(config.mouse),
             CONFIRM => on_off(config.confirm_quit),
             MODAL_POPUPS => on_off(config.modal_popups),
+            CHECK_UPDATES => on_off(config.check_updates),
             LIBRARY..COLORS => {
                 let entry = &LibraryEntry::ALL[field - LIBRARY];
                 on_off(!config.library_hidden.contains(entry))
@@ -654,6 +658,7 @@ impl Settings {
             MOUSE => "Click and scroll in MA-TUI. Selecting text then needs Shift.",
             CONFIRM => "Ask when q is pressed. Ctrl-C always quits at once.",
             MODAL_POPUPS => "Show confirmations and text prompts as centered pop-up dialogs instead of inside the browser pane.",
+            CHECK_UPDATES => "Check GitHub once a day for a newer MA-TUI release and show a notice when one is available.",
             LIBRARY..COLORS => "Whether the library lists this. Nothing is removed from Music Assistant.",
             COLOR_BACKGROUND => "Background override: #RRGGBB, default (transparent), or blank to inherit.",
             COLOR_FOREGROUND => "Main text override: #RRGGBB, default (terminal text), or blank to inherit.",
@@ -898,7 +903,7 @@ impl Settings {
         };
         // The library and colors go below the pairs, or take their place when needed.
         let all_six = wide && pairs + bottom_height <= room;
-        let paired = wide && pairs <= room && (all_six || (!in_library && !in_colors));
+        let paired = wide && room >= 14 && (all_six || (!in_library && !in_colors));
         let total: u16 = match (all_six, paired) {
             (true, _) => pairs + bottom_height,
             (_, true) => pairs,
@@ -1007,7 +1012,7 @@ impl Settings {
                 let h = box_height(index, column.width);
                 let h = if h <= remaining {
                     h
-                } else if y == column.y && remaining >= 3 {
+                } else if (y == column.y && remaining >= 3) || (paired && remaining >= 6) {
                     remaining
                 } else {
                     break;
@@ -1454,6 +1459,9 @@ pub fn show(app: &mut App, config: &Config) {
     app.key_hints = config.key_hints;
     app.confirm_quit = config.confirm_quit;
     app.modal_popups = config.modal_popups;
+    if !config.check_updates {
+        app.update_available = None;
+    }
     app.keys = config.keys.clone();
     if app.layout != config.layout {
         app.narrowing = false;
@@ -1533,6 +1541,7 @@ mod tests {
         assert_eq!(change(|c| c.remember_volume = true), (true, true));
         assert_eq!(change(|c| c.confirm_quit = true), (true, true));
         assert_eq!(change(|c| c.modal_popups = false), (true, true));
+        assert_eq!(change(|c| c.check_updates = false), (true, true));
         assert_eq!(
             change(|c| {
                 c.keys

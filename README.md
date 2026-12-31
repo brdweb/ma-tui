@@ -199,6 +199,11 @@ library**.
 defaults are written). Open **F2** settings and press **Ctrl-←/→** (or click
 **Shortcuts**) to rebind, add, remove, or reset shortcuts interactively.
 
+`check_updates = true` (the default, toggleable under **Check for updates** in
+F2 settings) checks GitHub Releases at most once per day for a newer MA-TUI
+version, showing a subtle badge in the UI and a release link on exit when one is
+available. Set `check_updates = false` to disable update checks completely.
+
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
 played**, favorite tracks, albums, artists, playlists and radio, then the
