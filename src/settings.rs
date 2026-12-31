@@ -55,6 +55,21 @@ pub const COLOR_SECONDARY: usize = COLORS + 3;
 pub const COLOR_SELECTION: usize = COLORS + 4;
 pub const SAVE: usize = COLORS + 5;
 const FIELDS: usize = SAVE + 1;
+const TAB_GENERAL: usize = FIELDS;
+const TAB_SHORTCUTS: usize = FIELDS + 1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    General,
+    Shortcuts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptureMode {
+    Replace,
+    Add,
+}
 
 /// Each box and the fields in it.
 const BOXES: [(&str, std::ops::Range<usize>); 6] = [
@@ -123,7 +138,10 @@ pub struct Settings {
     pub password: String,
     pub token: String,
     pub colors: CustomColors,
+    pub tab: SettingsTab,
     pub field: usize,
+    pub shortcut: usize,
+    capturing: Option<CaptureMode>,
     pub busy: bool,
     pub message: String,
     /// The audio outputs by id and name, once they are listed.
@@ -208,7 +226,10 @@ impl Settings {
             password: String::new(),
             token: String::new(),
             colors: CustomColors::default(),
+            tab: SettingsTab::General,
             field: SERVER,
+            shortcut: 0,
+            capturing: None,
             busy: false,
             message: String::new(),
             devices: None,
@@ -334,6 +355,48 @@ impl Settings {
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Action {
+        if let Some(mode) = self.capturing {
+            if key.code == KeyCode::Esc {
+                self.capturing = None;
+                self.message.clear();
+                return Action::None;
+            }
+            let pressed = crate::keys::Key::of(key);
+            self.capturing = None;
+            if pressed.reserved() {
+                self.message = "That key is reserved and cannot be bound".into();
+                return Action::None;
+            }
+            let Some(shortcut) = crate::keys::Shortcut::from_index(self.shortcut) else {
+                return Action::None;
+            };
+            let previous_owner = self
+                .config
+                .keys
+                .owner(pressed)
+                .filter(|owner| *owner != shortcut);
+            let mut keys = match mode {
+                CaptureMode::Replace => vec![pressed],
+                CaptureMode::Add => {
+                    let mut existing = self.config.keys.keys(shortcut);
+                    if !existing.contains(&pressed) {
+                        existing.push(pressed);
+                    }
+                    existing
+                }
+            };
+            keys.dedup();
+            match self.config.keys.set(shortcut, keys) {
+                Ok(()) => {
+                    self.message = match previous_owner {
+                        Some(other) => format!("Moved {pressed} from {}", other.label()),
+                        None => format!("Bound {pressed} to {}", shortcut.label()),
+                    };
+                }
+                Err(msg) => self.message = msg.into(),
+            }
+            return Action::None;
+        }
         if key.code == KeyCode::Esc {
             return Action::CloseSettings;
         }
@@ -341,6 +404,17 @@ impl Settings {
             return Action::None;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+            self.tab = match self.tab {
+                SettingsTab::General => SettingsTab::Shortcuts,
+                SettingsTab::Shortcuts => SettingsTab::General,
+            };
+            self.message.clear();
+            return Action::None;
+        }
+        if self.tab == SettingsTab::Shortcuts {
+            return self.shortcut_key(key, control);
+        }
         match key.code {
             KeyCode::Char('s') if control => return self.save(),
             KeyCode::Down => self.field = (self.field + 1) % FIELDS,
@@ -366,6 +440,53 @@ impl Settings {
                     _ => {}
                 }
             }
+        }
+        Action::None
+    }
+
+    fn shortcut_key(&mut self, key: KeyEvent, control: bool) -> Action {
+        let count = crate::keys::COUNT;
+        let last = count.saturating_sub(1);
+        match key.code {
+            KeyCode::Char('s') if control => return self.save(),
+            KeyCode::Down => self.shortcut = (self.shortcut + 1) % count,
+            KeyCode::Up => self.shortcut = (self.shortcut + count - 1) % count,
+            KeyCode::PageDown => self.shortcut = (self.shortcut + 10).min(last),
+            KeyCode::PageUp => self.shortcut = self.shortcut.saturating_sub(10),
+            KeyCode::Home => self.shortcut = 0,
+            KeyCode::End => self.shortcut = last,
+            KeyCode::Enter => {
+                self.capturing = Some(CaptureMode::Replace);
+                self.message = "Press a new key (Esc cancels)".into();
+            }
+            KeyCode::Char('a') if !control => {
+                self.capturing = Some(CaptureMode::Add);
+                self.message = "Press a key to add (Esc cancels)".into();
+            }
+            KeyCode::Delete | KeyCode::Backspace => {
+                if let Some(shortcut) = crate::keys::Shortcut::from_index(self.shortcut) {
+                    let mut keys = self.config.keys.keys(shortcut);
+                    if keys.pop().is_some() {
+                        match self.config.keys.set(shortcut, keys) {
+                            Ok(()) => self.message = format!("Updated {}", shortcut.label()),
+                            Err(msg) => self.message = msg.into(),
+                        }
+                    }
+                }
+            }
+            KeyCode::Char('r') if !control => {
+                if let Some(shortcut) = crate::keys::Shortcut::from_index(self.shortcut) {
+                    match self.config.keys.reset(shortcut) {
+                        Ok(()) => self.message = format!("Reset {}", shortcut.label()),
+                        Err(msg) => self.message = msg.into(),
+                    }
+                }
+            }
+            KeyCode::Char('R') if !control => {
+                self.config.keys.reset_all();
+                self.message = "Reset all shortcuts to defaults".into();
+            }
+            _ => {}
         }
         Action::None
     }
@@ -400,6 +521,14 @@ impl Settings {
             return None;
         }
         match spot {
+            Spot::Setting(TAB_GENERAL) if !wheel => {
+                self.tab = SettingsTab::General;
+                self.capturing = None;
+            }
+            Spot::Setting(TAB_SHORTCUTS) if !wheel => {
+                self.tab = SettingsTab::Shortcuts;
+                self.capturing = None;
+            }
             Spot::Setting(SAVE) if !wheel => return Some(self.save()),
             Spot::Setting(field) if !wheel => self.field = field,
             Spot::Step(field, forward) if !wheel || self.field == field => {
@@ -789,13 +918,47 @@ impl Settings {
             .fg(palette.accent)
             .add_modifier(Modifier::BOLD);
         let dim = Style::default().fg(palette.secondary);
+        let tab_style = |active: bool| {
+            if active {
+                palette.filled()
+            } else {
+                dim
+            }
+        };
+        let general_active = self.tab == SettingsTab::General;
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" SETTINGS", strong),
-                Span::styled(concat!("  MA-TUI v", env!("CARGO_PKG_VERSION")), dim),
+                Span::styled(" SETTINGS  ", strong),
+                Span::styled(" General ", tab_style(general_active)),
+                Span::raw(" "),
+                Span::styled(" Shortcuts ", tab_style(!general_active)),
+                Span::styled("  Ctrl-←/→", dim),
             ])),
             title,
         );
+        mouse.add(
+            Rect {
+                x: title.x + 11,
+                y: title.y,
+                width: 9,
+                height: 1,
+            },
+            Spot::Setting(TAB_GENERAL),
+        );
+        mouse.add(
+            Rect {
+                x: title.x + 21,
+                y: title.y,
+                width: 11,
+                height: 1,
+            },
+            Spot::Setting(TAB_SHORTCUTS),
+        );
+
+        if self.tab == SettingsTab::Shortcuts {
+            self.draw_shortcuts(frame, palette, mouse, boxes, buttons, text, keys);
+            return;
+        }
 
         let columns: Vec<(Rect, Vec<usize>)> = if paired {
             let top = Rect {
@@ -912,6 +1075,141 @@ impl Settings {
             _ => "↑/↓ move · ←/→ change · Tab next panel · Ctrl-S save · Esc cancel",
         };
         frame.render_widget(Paragraph::new(format!(" {hint}")).style(dim), keys);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_shortcuts(
+        &self,
+        frame: &mut Frame,
+        palette: Palette,
+        mouse: &Mouse,
+        boxes: Rect,
+        buttons: Rect,
+        text: Rect,
+        keys_bar: Rect,
+    ) {
+        let strong = Style::default()
+            .fg(palette.accent)
+            .add_modifier(Modifier::BOLD);
+        let dim = Style::default().fg(palette.secondary);
+        let block = Block::bordered()
+            .title(Span::styled(" Shortcuts ", strong))
+            .border_style(Style::default().fg(palette.accent));
+        let inner = block.inner(boxes);
+        frame.render_widget(block, boxes);
+
+        enum Row {
+            Section(&'static str),
+            Entry(usize, crate::keys::Shortcut),
+        }
+        let mut rows = Vec::new();
+        let mut section = "";
+        let mut selected_row = 0usize;
+        for (index, shortcut) in crate::keys::Shortcut::all().enumerate() {
+            if shortcut.section() != section {
+                section = shortcut.section();
+                rows.push(Row::Section(section));
+            }
+            if index == self.shortcut {
+                selected_row = rows.len();
+            }
+            rows.push(Row::Entry(index, shortcut));
+        }
+        let height = inner.height as usize;
+        let offset = if height == 0 || selected_row < height {
+            0
+        } else {
+            selected_row + 1 - height
+        };
+        for (area, row) in inner.rows().zip(rows.iter().skip(offset)) {
+            match row {
+                Row::Section(name) => {
+                    frame.render_widget(
+                        Paragraph::new(Line::styled(
+                            format!(" {name}"),
+                            dim.add_modifier(Modifier::BOLD),
+                        )),
+                        area,
+                    );
+                }
+                Row::Entry(index, shortcut) => {
+                    let selected = *index == self.shortcut;
+                    let changed = self.config.keys.is_changed(*shortcut);
+                    let marker = if changed { "*" } else { " " };
+                    let bound = if selected && self.capturing.is_some() {
+                        "[ press a key… ]".to_owned()
+                    } else {
+                        self.config.keys.names(*shortcut)
+                    };
+                    let width = area.width as usize;
+                    let key_col = width.saturating_sub(20).clamp(20, 42);
+                    let label_width = key_col.saturating_sub(3);
+                    let label = crate::ui::fit_columns(shortcut.label(), label_width);
+                    let pad = label_width.saturating_sub(crate::ui::columns(&label));
+                    let line = Line::from(vec![
+                        Span::styled(
+                            format!(" {marker} {label}{}", " ".repeat(pad)),
+                            if selected { strong } else { Style::default() },
+                        ),
+                        Span::raw(" "),
+                        Span::styled(
+                            crate::ui::fit_columns(&bound, width.saturating_sub(key_col + 1)),
+                            if selected || changed { strong } else { dim },
+                        ),
+                    ]);
+                    let style = if selected {
+                        palette.selected()
+                    } else {
+                        Style::default()
+                    };
+                    frame.render_widget(Paragraph::new(line).style(style), area);
+                }
+            }
+        }
+
+        let mut x = buttons.x + 1;
+        let save = if self.keeps_login() {
+            "[ Save ]"
+        } else {
+            "[ Test connection and save ]"
+        };
+        for (label, spot) in [
+            (save, Spot::Setting(SAVE)),
+            ("[ Cancel ]", Spot::Key(KeyCode::Esc)),
+        ] {
+            let button = Rect {
+                x,
+                width: label.len() as u16,
+                ..buttons
+            };
+            mouse.add(button, spot);
+            frame.render_widget(Paragraph::new(label), button);
+            x = button.right() + 2;
+        }
+
+        let mut lines = Vec::new();
+        if !self.message.is_empty() {
+            lines.push(Line::styled(self.message.clone(), strong));
+        }
+        lines.push(Line::styled(
+            "Enter replaces the key; a adds another; Delete removes; r resets one; R resets all. Changes apply on save.",
+            dim,
+        ));
+        frame.render_widget(
+            Paragraph::new(lines).wrap(Wrap { trim: false }),
+            Rect {
+                x: text.x + 1,
+                width: text.width.saturating_sub(2),
+                ..text
+            },
+        );
+        frame.render_widget(
+            Paragraph::new(
+                " ↑/↓ move · Enter rebind · a add · Del remove · r reset · R reset all · Ctrl-←/→ tabs · Ctrl-S save",
+            )
+            .style(dim),
+            keys_bar,
+        );
     }
 }
 

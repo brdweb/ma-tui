@@ -195,6 +195,10 @@ it, `"play_from_here"` also queues what follows it in an album or playlist,
 `["audiobooks", "favorite_radio"]`. **F2** lists them all under **Shown in the
 library**.
 
+`[keys]` overrides keyboard shortcuts (only entries that differ from the
+defaults are written). Open **F2** settings and press **Ctrl-←/→** (or click
+**Shortcuts**) to rebind, add, remove, or reset shortcuts interactively.
+
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
 played**, favorite tracks, albums, artists, playlists and radio, then the
