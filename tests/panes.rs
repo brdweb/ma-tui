@@ -184,3 +184,49 @@ fn every_view_draws_at_every_size() {
         screen(&mut app, width, height);
     }
 }
+
+#[test]
+fn panes_keeps_menu_hints_when_key_hints_are_off() {
+    let mut app = app();
+    app.key_hints = false;
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    let rows = screen(&mut app, 120, 30);
+    let bottom = rows.last().unwrap();
+    assert!(
+        bottom.contains("Esc") && bottom.contains("Enter"),
+        "menu hints should still show when key_hints is false:\n{}",
+        rows.join("\n")
+    );
+}
+
+#[test]
+fn panes_shows_meaningful_folder_details_but_hides_generic_placeholder() {
+    let mut app = app();
+    let top_tracks = Media::folder(
+        "Top tracks",
+        Target::ArtistTracks {
+            id: "1".into(),
+            provider: "library".into(),
+        },
+    );
+    let mut appears_on = Media::folder(
+        "Appears on",
+        Target::AppearsOn {
+            id: "1".into(),
+            provider: "library".into(),
+        },
+    );
+    appears_on.detail = "3 albums".into();
+    open(&mut app, vec![top_tracks, appears_on]);
+    let rows = screen(&mut app, 134, 34);
+    let top_row = &rows[row(&rows, "Top tracks")];
+    assert!(
+        !top_row.contains("Enter to browse"),
+        "generic placeholder should stay hidden: {top_row}"
+    );
+    let appears_row = &rows[row(&rows, "Appears on")];
+    assert!(
+        appears_row.contains("3 albums"),
+        "folder count should be visible in panes: {appears_row}"
+    );
+}
