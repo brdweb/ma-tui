@@ -1,7 +1,7 @@
 # Releases
 
 Releases require explicit user authorization. The latest stable release is
-`v1.4.0`, targeting Music Assistant 2.11.1; the previous release is `v1.3.0`.
+`v2.0.0`, targeting Music Assistant 2.11.1; the previous release is `v1.4.0`.
 `v0.9.0` was the first as ma-tui. `v0.1.0-beta.2` was
 published as local-matui before the rename, and `v0.1.0-beta.1` under that same
 former name and withdrawn the same day; its tag and assets were deleted rather
@@ -118,6 +118,43 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 [PR #191](https://github.com/outcrop-labs/omapak/pull/191) then passed its real
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
+
+## 2.0.0 publication (2026-12-31)
+
+- Published [v2.0.0](https://github.com/brdweb/ma-tui/releases/tag/v2.0.0)
+  as stable/latest at `2026-12-31T05:00:58Z`, with six assets: native archive,
+  source archive, Arch package, Flatpak bundle, `BUILDINFO.json` and
+  `SHA256SUMS`. The maintainer authorized GitHub release publication (skipping
+  the Omapak catalog PR for now).
+- The annotated tag resolves to `e765bd4b2619782eb6e56a340b56427805852193`,
+  source tree `d3898b989dc8e8f8e424ef9f5205ef89c348d29c`, `Cargo.lock` SHA-256
+  `20113c04283101a7d53ce37c1fe8c7ca70f63e5c8756b06b9d28cc537b30736b`.
+  [Main CI run 52904783192](https://github.com/brdweb/ma-tui/actions/runs/52904783192)
+  passed `Rust quality gates` and `RustSec advisory audit` and built the
+  release artifact (`rustc 1.101.0 (4fe83d837 2026-12-22)`). Every package used
+  that artifact through `MA_TUI_CI_BUILD`.
+- Final native executable SHA-256:
+  `238c8f811b0a06d15473835569765bbeedcbeeb5497f7c05cb3d0cf044b0d5cd`; minimum
+  glibc `2.39`. It passed the password and token settings PTY fixtures on the
+  host.
+- The disposable `archlinux:base` container passed install, integrity, startup,
+  PTY, HTTP fixtures and uninstall (`ARCH PACKAGE VERIFIED`). The package
+  SHA-256 is `714fcc0db26743b2051e098593f7096611fd7075645f4975675b556fdf5541d1`.
+- The Flatpak (`packaging/flatpak/build.py` + `setsid -w python3
+  packaging/flatpak/verify.py`, runtime `org.freedesktop.Platform/x86_64/26.08`)
+  reached `FLATPAK VERIFIED` in the user installation (installed identity,
+  sandbox, keyring round trip, PTY, controller fixtures, silent default-output
+  audio). Bundle SHA-256:
+  `9fe792e6407c08c096e924a1b6a87ecf8e932a8a297286b44d51b1e4d1b123c2`.
+- After publication all six hosted assets were downloaded: every `SHA256SUMS`
+  entry passed, the native and Arch executables matched the CI hash, the source
+  archive's `Cargo.lock` matched with no `.git` or `.tools` entries, and the
+  downloaded executable reported `ma-tui 2.0.0` and rendered its demo.
+- Omapak: skipped per maintainer instruction for this release.
+- Limits as in the release notes: audio verification used silent default-output
+  checks; audible physical playback, latency, and multi-room synchronization were
+  not separately verified for this release; packages are unsigned and
+  `BUILDINFO.json` is not a reproducible-build attestation.
 
 ## 2.0.0 preparation (2026-12-30)
 
