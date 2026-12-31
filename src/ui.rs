@@ -16,6 +16,7 @@ pub enum Action {
     None,
     OpenSettings,
     SaveSettings,
+    CloseSettings,
     Command(crate::controls::Command),
     Prompt(crate::controls::Prompt),
     Quit,
@@ -1222,6 +1223,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 fn draw_screen(frame: &mut Frame, app: &mut App) {
     let palette = app.palette;
     app.mouse.clear();
+    app.scrolling = false;
+    app.artwork_area = None;
     if let Some(settings) = &app.settings {
         settings.draw(frame, palette, &app.mouse);
         return;
@@ -1235,8 +1238,6 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         ),
         area,
     );
-    app.scrolling = false;
-    app.artwork_area = None;
     if area.width < 50 || area.height < 16 {
         frame.render_widget(
             Paragraph::new("MA-TUI\nResize to 50 x 16\nq: quit")

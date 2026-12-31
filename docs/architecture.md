@@ -820,6 +820,10 @@ Verification used local fixtures and the session bus only, not a live server.
 - The settings screen covers everything in the configuration except the player
   identity and the output buffer. Unchanged credentials are neither tested nor
   saved again, so the other settings can be changed while the server is away.
+  It opens over the running player. Display settings apply at once; album art and
+  desktop integration restart the controller; only the server, login, name,
+  output and on/off restart the speaker, as does closing the settings after the
+  speaker has given up.
   Built-in login uses POST `/auth/login` with `provider_id`, `credentials`, and
   `device_name`, then reads `token`. It uses the returned session token rather
   than creating another long-lived token on each settings save. Profile tokens
