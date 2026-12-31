@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 /// Rows one turn of the wheel moves.
-const WHEEL: usize = 3;
+const WHEEL: isize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
@@ -33,6 +33,8 @@ pub enum Spot {
     Browser,
     /// Show the queue, or what it covers when it is already there.
     Queue,
+    /// The label of a pane that starts its filter, or clears the one it has.
+    Filter(Pane),
     /// A label that stands for a key.
     Key(KeyCode),
     Progress,
@@ -103,6 +105,23 @@ impl Mouse {
             };
             self.add(line.intersection(area), Spot::Row(pane, index));
         }
+    }
+
+    /// Record one-row entries that are not all of their list: `among` holds
+    /// the index of each in it.
+    pub fn some(&self, pane: Pane, area: Rect, offset: usize, among: &[usize]) {
+        for (row, index) in (0..area.height).zip(among.iter().skip(offset)) {
+            let line = Rect {
+                y: area.y + row,
+                height: 1,
+                ..area
+            };
+            self.add(line, Spot::Row(pane, *index));
+        }
+    }
+
+    pub fn scrolled(&self, pane: Pane, offset: usize) {
+        self.offsets[pane as usize].set(offset);
     }
 
     fn at(&self, column: u16, row: u16, wanted: impl Fn(Spot) -> bool) -> Option<(Rect, Spot)> {
@@ -178,7 +197,12 @@ fn wheel(app: &mut App, spot: Spot, down: bool) -> Option<Action> {
     match spot {
         Spot::Player | Spot::Progress => {
             // These would be typed into a menu or a text field.
-            if app.menu.is_some() || app.details.is_some() || app.editing || app.music.filtering {
+            if app.menu.is_some()
+                || app.details.is_some()
+                || app.editing
+                || app.music.filtering
+                || app.narrowing
+            {
                 return None;
             }
             Some(press(app, KeyCode::Char(if down { '-' } else { '+' })))
@@ -197,12 +221,12 @@ fn wheel(app: &mut App, spot: Spot, down: bool) -> Option<Action> {
             Some(Action::None)
         }
         Spot::Pane(pane) | Spot::Row(pane, _) => {
-            let (cursor, len) = list(app, pane)?;
-            *cursor = if down {
-                cursor.saturating_add(WHEEL).min(len.saturating_sub(1))
+            let focus = if pane == Pane::Library {
+                Focus::Library
             } else {
-                cursor.saturating_sub(WHEEL)
+                focus(pane)?
             };
+            app.step(focus, if down { WHEEL } else { -WHEEL });
             Some(Action::None)
         }
         _ => None,
@@ -302,6 +326,21 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
             };
             Some(Action::None)
         }
+        Spot::Filter(pane) => {
+            show(app, pane);
+            if pane == Pane::Music {
+                if let crate::music::Target::Library { search, .. } = &app.music.page.target {
+                    if search.is_some() {
+                        return Some(app.music.unfilter());
+                    }
+                }
+            }
+            if app.filter(app.focus).is_empty() {
+                return Some(app.start_filter());
+            }
+            app.clear_filter();
+            Some(Action::None)
+        }
         Spot::Key(code) => Some(press(app, code)),
         Spot::Progress => {
             let ready = app.connected
@@ -335,6 +374,7 @@ fn plays(app: &App, pane: Pane) -> bool {
 /// Stop typing a search or a filter, as Esc does.
 fn leave_input(app: &mut App) {
     app.editing = false;
+    app.narrowing = false;
     if app.music.filtering {
         app.music.filtering = false;
         app.music.filter_input.clear();

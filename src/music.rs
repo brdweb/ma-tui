@@ -558,6 +558,9 @@ pub struct Page {
     pub title: String,
     pub items: Vec<Media>,
     pub cursor: usize,
+    /// What the page is narrowed to here. A library listing has its filter in
+    /// the target instead, because the server applies it.
+    pub filter: String,
     /// URI-keyed selection follows this page into history, not the cursor.
     pub selected: HashSet<String>,
     pub next: Option<Target>,
@@ -674,6 +677,7 @@ impl Default for Page {
             title: "Music library".into(),
             items,
             cursor: 0,
+            filter: String::new(),
             next: None,
             from_results: false,
             selected: HashSet::new(),
@@ -781,6 +785,22 @@ impl Browser {
         self.follow = None;
         None
     }
+    /// Start typing the filter of a library listing.
+    pub(crate) fn start_filter(&mut self) {
+        if let Target::Library { search, .. } = &self.page.target {
+            self.filter_input = search.clone().unwrap_or_default();
+            self.filtering = true;
+        }
+    }
+    /// Read a library listing again without its filter.
+    pub(crate) fn unfilter(&mut self) -> Action {
+        let mut target = self.page.target.clone();
+        if let Target::Library { search, offset, .. } = &mut target {
+            *search = None;
+            *offset = 0;
+        }
+        self.replace(target)
+    }
     /// Open what an item leads to, remembering which item it was.
     pub fn open(&mut self, target: Target, media: &Media) -> Action {
         let action = self.navigate(target, media.title.clone());
@@ -805,6 +825,7 @@ impl Browser {
             title,
             items: vec![],
             cursor: 0,
+            filter: String::new(),
             selected: HashSet::new(),
             next: None,
             from_results: false,
@@ -823,6 +844,7 @@ impl Browser {
             title,
             items: vec![],
             cursor: 0,
+            filter: String::new(),
             selected: HashSet::new(),
             next: None,
             from_results,
@@ -1632,17 +1654,6 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
     match key.code {
         KeyCode::Backspace => {
             app.leave_page();
-            Some(Action::None)
-        }
-        KeyCode::Char('f') | KeyCode::Char('F')
-            if key.modifiers.contains(KeyModifiers::CONTROL) =>
-        {
-            let filter_input = match &app.music.page.target {
-                Target::Library { search, .. } => search.clone().unwrap_or_default(),
-                _ => return None,
-            };
-            app.music.filter_input = filter_input;
-            app.music.filtering = true;
             Some(Action::None)
         }
         KeyCode::Char('f') if key.modifiers.is_empty() => {
