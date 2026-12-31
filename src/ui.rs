@@ -266,22 +266,32 @@ impl App {
         })
     }
 
+    /// The displayed position at `now`, carrying it forward while playing.
+    pub fn position_at(&self, now: std::time::Instant) -> f64 {
+        let Some(anchor) = self.elapsed_at else {
+            return self.elapsed;
+        };
+        if !self.playing() || !self.elapsed.is_finite() {
+            return self.elapsed;
+        }
+        let elapsed = self.elapsed + now.saturating_duration_since(anchor).as_secs_f64();
+        if self.duration.is_finite() && self.duration > 0.0 {
+            elapsed.min(self.duration)
+        } else {
+            elapsed
+        }
+    }
+
     /// Carry the displayed position forward between server snapshots, which
     /// arrive far too rarely to animate a progress bar. Every snapshot replaces
     /// the value outright, so this is a display estimate and drift cannot
     /// accumulate across polls.
     pub fn advance(&mut self, now: std::time::Instant) {
-        let Some(anchor) = self.elapsed_at else {
+        if self.elapsed_at.is_none() {
             return;
-        };
+        }
+        self.elapsed = self.position_at(now);
         self.elapsed_at = Some(now);
-        if !self.playing() || !self.elapsed.is_finite() {
-            return;
-        }
-        self.elapsed += now.saturating_duration_since(anchor).as_secs_f64();
-        if self.duration.is_finite() && self.duration > 0.0 {
-            self.elapsed = self.elapsed.min(self.duration);
-        }
     }
 
     /// Bring the sleep timer shown up to date. `now` is Unix time in seconds.

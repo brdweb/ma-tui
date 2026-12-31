@@ -3,6 +3,7 @@ use ma_tui::{
     api::Queue,
     clock::{age, http_date, server_now},
     controller::Update,
+    mpris,
     presentation::apply,
     ui::{App, PlayerView},
 };
@@ -72,4 +73,35 @@ fn a_position_counts_from_when_it_was_measured() {
     apply(&mut app, Update::Queue("p".into(), Ok(queue)));
     app.advance(now);
     assert!((app.elapsed - 60.9).abs() < 0.001, "{}", app.elapsed);
+}
+
+#[test]
+fn mpris_snapshot_counts_from_when_the_queue_was_measured() {
+    let mut app = App {
+        connected: true,
+        selected_id: Some("p".into()),
+        players: vec![PlayerView {
+            id: "p".into(),
+            available: true,
+            state: "playing".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let queue = Queue {
+        id: "q".into(),
+        details: json!({"current_item": {"queue_item_id": "item-1"}}),
+        elapsed: 60.0,
+        measured: Instant::now().checked_sub(Duration::from_secs(3)),
+        duration: 200.0,
+        ..Default::default()
+    };
+    // `tick()` takes the MPRIS snapshot before `terminal_ui::run` calls `advance()`.
+    apply(&mut app, Update::Queue("p".into(), Ok(queue)));
+    let now = mpris::snapshot(&app, "https://ma.example:8095");
+    assert!(
+        now.position >= 62_900_000 && now.position <= 64_000_000,
+        "expected ~63s in microseconds, got {}",
+        now.position
+    );
 }

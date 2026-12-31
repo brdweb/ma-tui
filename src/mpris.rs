@@ -206,7 +206,7 @@ pub fn snapshot(app: &App, server_base: &str) -> NowPlaying {
             .and_then(|id| crate::artwork::url(server_base, &id, ARTWORK_SIZE).ok()),
         length,
         position: if has_track {
-            seconds_microseconds(app.elapsed)
+            seconds_microseconds(app.position_at(Instant::now()))
         } else {
             0
         },
