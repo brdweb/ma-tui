@@ -277,6 +277,14 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 Ok(queue) => {
                     app.forget_queue_error();
                     let highlighted = app.queue.get(app.queue_cursor).map(|t| t.id.clone());
+                    let item = |details: &serde_json::Value| {
+                        details["current_item"]["queue_item_id"].clone()
+                    };
+                    // A seek or held position concerns only what played then.
+                    if app.queue_id != queue.id || item(&app.queue_details) != item(&queue.details)
+                    {
+                        app.forget_position();
+                    }
                     app.queue_id = queue.id;
                     app.queue_details = queue.details;
                     app.title = if queue.current_title.is_empty() {
@@ -285,8 +293,8 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                         display(queue.current_title)
                     };
                     app.artist = display(queue.current_artist);
-                    app.elapsed = queue.elapsed;
-                    app.elapsed_at = Some(queue.measured.unwrap_or_else(std::time::Instant::now));
+                    let measured = queue.measured.unwrap_or_else(std::time::Instant::now);
+                    app.take_position(queue.elapsed, measured);
                     app.duration = queue.duration;
                     app.queue = queue
                         .items
@@ -309,7 +317,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                     app.queue.clear();
                     app.title = "Queue unavailable".into();
                     app.artist.clear();
-                    app.elapsed = 0.0;
+                    app.forget_position();
                     app.elapsed_at = None;
                     app.duration = 0.0;
                     app.status = error.clone();
@@ -416,8 +424,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
         }
         // The server's own clock, for the queue currently on screen.
         Update::Elapsed(queue_id, seconds) if app.queue_id == queue_id => {
-            app.elapsed = seconds;
-            app.elapsed_at = Some(std::time::Instant::now());
+            app.take_position(seconds, std::time::Instant::now());
         }
         Update::Offline(error) => {
             app.connected = false;

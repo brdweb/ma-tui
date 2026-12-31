@@ -19,18 +19,24 @@ fn dispatch(
     } else {
         let searching = matches!(action, ui::Action::Search(_));
         let browsing = matches!(action, ui::Action::Browse { .. });
+        let skipped = matches!(action, ui::Action::Next);
         if let Err(error) = requests.try_send(ma_tui::controller::Request::new(
             app.selected_id.clone(),
             action,
         )) {
             ma_tui::presentation::not_sent(app, &error.into_inner().action);
-        } else if searching {
-            app.results.clear();
-            app.status = "Searching…".into();
-        } else if browsing {
-            app.status = "Browsing music · Enter opens collections; P chooses playback".into();
         } else {
-            app.status = "Command pending…".into();
+            if skipped {
+                app.skipped = Some(std::time::Instant::now());
+            }
+            if searching {
+                app.results.clear();
+                app.status = "Searching…".into();
+            } else if browsing {
+                app.status = "Browsing music · Enter opens collections; P chooses playback".into();
+            } else {
+                app.status = "Command pending…".into();
+            }
         }
     }
 }

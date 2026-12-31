@@ -235,10 +235,14 @@ impl Controller {
                                 Event::Queue(id) | Event::QueueItems(id) => {
                                     if current.as_deref() == Some(id.as_str()) { stale.queue = true; }
                                 }
-                                // The only payload read: no request needed at all.
+                                // The only payload read: no request needed, as a rule.
                                 Event::Elapsed(id, seconds) => {
-                                    if current.as_deref() == Some(id.as_str())
-                                        && tx.send(Update::Elapsed(id, seconds)).await.is_err() { return; }
+                                    if current.as_deref() == Some(id.as_str()) {
+                                        // Another track may have begun, which
+                                        // the server can say much later.
+                                        stale.queue |= seconds < crate::ui::STARTING;
+                                        if tx.send(Update::Elapsed(id, seconds)).await.is_err() { return; }
+                                    }
                                 }
                                 // Anything shown may have changed while it was down.
                                 Event::Online => {
