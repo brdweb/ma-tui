@@ -451,10 +451,7 @@ async fn selected_player_batch_append_uses_its_active_queue_in_visible_order() {
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "Added to queue");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 3);
     assert_eq!(calls[0]["command"], "player_queues/get_active_queue");
@@ -488,10 +485,7 @@ async fn selected_player_batch_replace_uses_its_active_queue_in_visible_order() 
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 3);
     assert_eq!(calls[0]["command"], "player_queues/get_active_queue");
@@ -533,10 +527,7 @@ async fn folder_append_browses_once_and_adds_only_immediate_available_playable_i
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "Added to queue");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 5);
     assert_eq!(calls[0]["command"], "music/browse");
@@ -581,10 +572,7 @@ async fn folder_replace_browses_once_and_plays_immediate_items_in_source_order()
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 5);
     assert_eq!(calls[0]["command"], "music/browse");
@@ -691,10 +679,7 @@ async fn playing_from_a_chapter_replaces_the_queue_with_start_item() {
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0]["command"], "player_queues/get_active_queue");
@@ -724,10 +709,7 @@ async fn playing_from_a_track_replaces_the_queue_with_its_collection() {
         ))
         .await
         .unwrap();
-    assert_eq!(
-        queue_notice(&mut controller).await,
-        "Command accepted; refreshing state"
-    );
+    assert_eq!(queue_notice(&mut controller).await, "");
     let calls = queue_calls(&mut received);
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1]["command"], "player_queues/play_media");

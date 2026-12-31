@@ -222,7 +222,7 @@ fn a_track_is_not_shown_from_its_top_when_the_next_one_starts() {
 
     // After a skip it takes longer to be sure.
     read(&mut app, track("two", 100.0, "all"));
-    app.skipped = Some(Instant::now());
+    ma_tui::presentation::sent(&mut app, &ma_tui::ui::Action::Next, Instant::now());
     tell(&mut app, 0.0);
     assert!(!app.expire_held(after(6)));
     assert!(app.expire_held(after(11)));

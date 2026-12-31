@@ -17,26 +17,14 @@ fn dispatch(
             app.status = "API worker stopped".into();
         }
     } else {
-        let searching = matches!(action, ui::Action::Search(_));
-        let browsing = matches!(action, ui::Action::Browse { .. });
-        let skipped = matches!(action, ui::Action::Next);
+        let request = action.clone();
         if let Err(error) = requests.try_send(ma_tui::controller::Request::new(
             app.selected_id.clone(),
             action,
         )) {
             ma_tui::presentation::not_sent(app, &error.into_inner().action);
         } else {
-            if skipped {
-                app.skipped = Some(std::time::Instant::now());
-            }
-            if searching {
-                app.results.clear();
-                app.status = "Searching…".into();
-            } else if browsing {
-                app.status = "Browsing music · Enter opens collections; P chooses playback".into();
-            } else {
-                app.status = "Command pending…".into();
-            }
+            ma_tui::presentation::sent(app, &request, std::time::Instant::now());
         }
     }
 }
@@ -168,6 +156,11 @@ async fn main() -> Result<()> {
                         .filter(|t| t.title.to_lowercase().contains(&query.to_lowercase()))
                         .cloned()
                         .collect();
+                    app.search = if app.results.is_empty() {
+                        ui::Search::Nothing(query)
+                    } else {
+                        ui::Search::Idle
+                    };
                     app.status = "Demo search complete (fictional offline data)".into();
                 } else if let ui::Action::LoadDetails { uri, title } = action {
                     // A fictional item, so the pane can be seen offline.

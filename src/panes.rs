@@ -7,7 +7,7 @@ use crate::{
     mouse::{Pane, Spot},
     music::{Media, Target, PAGE_SIZE},
     theme::Palette,
-    ui::{self, App, Focus, TrackView},
+    ui::{self, App, Focus, Search, TrackView},
 };
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -372,13 +372,25 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Search && !app.editing;
     app.mouse.add(area, Spot::Pane(Pane::Search));
-    let mut title = format!("Results · {}", app.results.len());
+    let mut title = match app.search {
+        // How many there are is not known yet.
+        Search::Waiting(_) | Search::Failed(_) => "Results".into(),
+        _ => format!("Results · {}", app.results.len()),
+    };
     if !app.search_selection.is_empty() {
         title.push_str(&format!(" · {} selected", app.search_selection.len()));
     }
     let area = pane(frame, area, palette, &title, focused);
     if app.results.is_empty() {
-        return notice(frame, area, palette, "Press / to search every provider.");
+        return notice(
+            frame,
+            area,
+            palette,
+            app.search
+                .note()
+                .as_deref()
+                .unwrap_or("Press / to search every provider."),
+        );
     }
     let rows = app.results.iter().map(|track: &TrackView| {
         let media = track.media.as_ref();

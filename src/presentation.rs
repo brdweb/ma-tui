@@ -2,7 +2,7 @@ use crate::{
     controller::Update,
     controls::{Entry, InputKind, Menu, Prompt, PromptTarget},
     music::{Media, Target},
-    ui::{Action, App, PlayerView, TrackView},
+    ui::{Action, App, PlayerView, Search, TrackView},
 };
 
 fn display(text: String) -> String {
@@ -268,6 +268,22 @@ pub fn matches_endpoint(player: &PlayerView, endpoint: &str) -> bool {
 /// Apply network snapshots only to the player/query they were requested for.
 /// Returns work the update implies, for the caller to submit.
 pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
+    if matches!(
+        event,
+        Update::Notice(_)
+            | Update::PlaylistEdited { .. }
+            | Update::Playlists { .. }
+            | Update::ChapterList { .. }
+            | Update::Bookmarks { .. }
+            | Update::Details { .. }
+            | Update::Transcript { .. }
+            | Update::Offline(_)
+    ) {
+        app.pending = None;
+        if app.status == crate::ui::PENDING {
+            app.status.clear();
+        }
+    }
     match event {
         Update::Browse(generation, result) => app.music.apply(generation, result),
         Update::Players(players) => {
@@ -353,29 +369,38 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 }
             }
         }
-        Update::Search(query, result) if query == app.query.trim() => match result {
-            Ok(tracks) => {
-                app.results = tracks
-                    .into_iter()
-                    .map(|t| TrackView {
-                        uri: t.uri,
-                        media: t.media,
-                        title: display(t.title),
-                        artist: display(t.artist),
-                        ..Default::default()
-                    })
-                    .collect();
-                app.search_cursor = 0;
-                app.status = format!(
-                    "Search complete · {} results (up to 50 per type)",
-                    app.results.len()
-                );
+        // Not the text in the box, which may already be the next search.
+        Update::Search(query, result) if app.search == Search::Waiting(query.clone()) => {
+            match result {
+                Ok(tracks) => {
+                    app.results = tracks
+                        .into_iter()
+                        .map(|t| TrackView {
+                            uri: t.uri,
+                            media: t.media,
+                            title: display(t.title),
+                            artist: display(t.artist),
+                            ..Default::default()
+                        })
+                        .collect();
+                    app.search = if app.results.is_empty() {
+                        Search::Nothing(query)
+                    } else {
+                        Search::Idle
+                    };
+                    app.search_cursor = 0;
+                    app.status = format!(
+                        "Search complete · {} results (up to 50 per type)",
+                        app.results.len()
+                    );
+                }
+                Err(error) => {
+                    app.results.clear();
+                    app.search = Search::Failed(error.clone());
+                    app.status = error;
+                }
             }
-            Err(error) => {
-                app.results.clear();
-                app.status = error;
-            }
-        },
+        }
         Update::MediaItem { uri, item } => {
             let item = item.as_ref();
             // From 2.11 a library item event carries no favourite state (it is
@@ -638,11 +663,43 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
     None
 }
 
+/// A request is on its way. Its answer is usually immediate, so nothing is said
+/// about it until it turns out to be slow; see `App::expire_notice`.
+pub fn sent(app: &mut App, action: &Action, now: std::time::Instant) {
+    app.notice = None;
+    app.pending = None;
+    if matches!(action, Action::Next) {
+        app.skipped = Some(now);
+    }
+    match action {
+        Action::Search(query) => {
+            app.results.clear();
+            app.search = Search::Waiting(query.clone());
+            app.status = "Searching…".into();
+        }
+        Action::Browse { .. } => {
+            app.status = "Browsing music · Enter opens collections; P chooses playback".into();
+        }
+        _ => {
+            // A lost connection is worth more than what was said before it.
+            if app.connected {
+                app.status.clear();
+            }
+            // Nothing answers a refresh but the state itself.
+            app.pending = (!matches!(action, Action::Refresh)).then_some(now);
+        }
+    }
+}
+
 /// A request the controller could not take: say so, and settle anything
 /// that was waiting for its answer so it does not wait forever.
 pub fn not_sent(app: &mut App, action: &Action) {
     app.status = "Busy: command not sent; try again".into();
     match action {
+        Action::Search(_) => {
+            app.results.clear();
+            app.search = Search::Failed("Busy".into());
+        }
         Action::Browse { .. } => app.music.apply(
             app.music.generation,
             Err("Busy: press r to retry loading music".into()),
