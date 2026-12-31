@@ -22,7 +22,7 @@ use zbus::{
     fdo::RequestNameFlags,
     interface,
     object_server::{InterfaceRef, SignalEmitter},
-    ObjectPath, OwnedVariant, Variant,
+    ObjectPath, OwnedVariant, Structure, Variant,
 };
 
 const BUS_NAME: &str = "org.mpris.MediaPlayer2.ma_tui";
@@ -31,6 +31,8 @@ const TRACK_PATH: &str = "/io/github/brdweb/MaTui/track/";
 const MICROSECONDS: i64 = 1_000_000;
 const POSITION_JUMP: i64 = 2 * MICROSECONDS;
 const ARTWORK_SIZE: u16 = 256;
+const NOTIFICATION_ART_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_NOTIFICATION_ART_BYTES: usize = 8 * 1024 * 1024;
 
 /// MPRIS's required sentinel when no queue item is current.
 pub const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
@@ -674,7 +676,7 @@ const RETRY: Duration = Duration::from_secs(2);
 /// Holds the session-bus name and the state watcher for as long as MA-TUI runs.
 pub struct Mpris {
     connection: zbus::Connection,
-    tasks: [JoinHandle<()>; 2],
+    tasks: Vec<JoinHandle<()>>,
 }
 
 impl Mpris {
@@ -705,17 +707,20 @@ impl Mpris {
             .await?;
         let named = Arc::new(AtomicBool::new(false));
         let name = tokio::spawn(take_name(connection.clone(), wanted, named.clone()));
-        let watcher = tokio::spawn(watch_state(
-            player,
-            state,
-            position,
-            connection.clone(),
-            notifications.then_some(named),
-        ));
-        Ok(Self {
-            connection,
-            tasks: [name, watcher],
-        })
+        let mut tasks = vec![name];
+        let notify = if notifications {
+            let (notify_tx, notify_rx) = watch::channel::<Option<NowPlaying>>(None);
+            tasks.push(tokio::spawn(watch_notifications(
+                connection.clone(),
+                notify_rx,
+            )));
+            Some((named, notify_tx))
+        } else {
+            None
+        };
+        let watcher = tokio::spawn(watch_state(player, state, position, notify));
+        tasks.push(watcher);
+        Ok(Self { connection, tasks })
     }
 
     pub async fn shutdown(self) {
@@ -752,13 +757,11 @@ async fn watch_state(
     player: InterfaceRef<Player>,
     mut state: watch::Receiver<NowPlaying>,
     position: Arc<Mutex<PositionClock>>,
-    connection: zbus::Connection,
     // Whether this copy has the media controls, when it should notify at all.
-    notifications: Option<Arc<AtomicBool>>,
+    notifications: Option<(Arc<AtomicBool>, watch::Sender<Option<NowPlaying>>)>,
 ) {
     let mut previous = state.borrow_and_update().clone();
     let mut previous_at = Instant::now();
-    let mut notification_id = 0;
     while state.changed().await.is_ok() {
         let next = state.borrow_and_update().clone();
         let updated_at = Instant::now();
@@ -788,20 +791,118 @@ async fn watch_state(
         {
             return;
         }
-        if notifications
-            .as_ref()
-            .is_some_and(|named| named.load(Ordering::Relaxed))
-            && track_changed
-            && next.track_id != NO_TRACK
-            && next.playback_status == PlaybackStatus::Playing
-        {
-            if let Some(id) = notify(&connection, notification_id, &next).await {
-                notification_id = id;
+        if let Some((named, tx)) = &notifications {
+            if named.load(Ordering::Relaxed)
+                && track_changed
+                && next.track_id != NO_TRACK
+                && next.playback_status == PlaybackStatus::Playing
+            {
+                let _ = tx.send(Some(next.clone()));
             }
         }
         previous = next;
         previous_at = updated_at;
     }
+}
+
+async fn watch_notifications(
+    connection: zbus::Connection,
+    mut pending: watch::Receiver<Option<NowPlaying>>,
+) {
+    let mut notification_id = 0;
+    let http = notification_http();
+    let mut cache: Option<(String, crate::artwork::Art)> = None;
+    while pending.changed().await.is_ok() {
+        let Some(now) = pending.borrow_and_update().clone() else {
+            continue;
+        };
+        let art = match &http {
+            Some(client) => {
+                resolve_notification_art(client, now.art_url.as_deref(), &mut cache).await
+            }
+            None => None,
+        };
+        if pending.has_changed().unwrap_or(false) {
+            continue;
+        }
+        if let Some(id) = notify(&connection, notification_id, &now, art.as_ref()).await {
+            notification_id = id;
+        }
+    }
+}
+
+fn notification_http() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(NOTIFICATION_ART_TIMEOUT)
+        .build()
+        .ok()
+}
+
+pub async fn resolve_notification_art(
+    client: &reqwest::Client,
+    art_url: Option<&str>,
+    cache: &mut Option<(String, crate::artwork::Art)>,
+) -> Option<crate::artwork::Art> {
+    let raw = art_url?;
+    if let Some((cached_url, art)) = cache.as_ref() {
+        if cached_url == raw {
+            return Some(art.clone());
+        }
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    let response = client.get(parsed).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_NOTIFICATION_ART_BYTES as u64)
+    {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    if bytes.len() > MAX_NOTIFICATION_ART_BYTES {
+        return None;
+    }
+    let art = crate::artwork::Art::decode(&bytes).ok()?;
+    *cache = Some((raw.to_owned(), art.clone()));
+    Some(art)
+}
+
+/// Build Desktop Notifications Spec v1.2 `image-data` hints (`(iiibiiay)`).
+pub fn notification_hints(art: Option<&crate::artwork::Art>) -> HashMap<String, OwnedVariant> {
+    let mut hints = HashMap::new();
+    let Some((width, height, data)) =
+        art.and_then(|art| art.notification_rgba(ARTWORK_SIZE as usize))
+    else {
+        return hints;
+    };
+    let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
+        return hints;
+    };
+    let Some(rowstride) = width.checked_mul(4) else {
+        return hints;
+    };
+    let Ok(structure) = Structure::builder()
+        .add_field(width)
+        .add_field(height)
+        .add_field(rowstride)
+        .add_field(true)
+        .add_field(8i32)
+        .add_field(4i32)
+        .add_field(data)
+        .build()
+    else {
+        return hints;
+    };
+    if let Ok(value) = OwnedVariant::try_from(structure) {
+        hints.insert("image-data".into(), value);
+    }
+    hints
 }
 
 async fn emit_changes(
@@ -879,7 +980,12 @@ fn estimated_position_at(
         .unwrap_or(position)
 }
 
-async fn notify(connection: &zbus::Connection, replaces_id: u32, now: &NowPlaying) -> Option<u32> {
+async fn notify(
+    connection: &zbus::Connection,
+    replaces_id: u32,
+    now: &NowPlaying,
+    art: Option<&crate::artwork::Art>,
+) -> Option<u32> {
     let proxy = zbus::Proxy::new(
         connection,
         "org.freedesktop.Notifications",
@@ -905,7 +1011,7 @@ async fn notify(connection: &zbus::Connection, replaces_id: u32, now: &NowPlayin
                 now.title.as_str(),
                 body.as_str(),
                 Vec::<String>::new(),
-                HashMap::<String, OwnedVariant>::new(),
+                notification_hints(art),
                 -1i32,
             ),
         )

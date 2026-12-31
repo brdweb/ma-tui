@@ -312,7 +312,9 @@ has these controls, and the copy that takes its place gets them too. If none is 
 speaker, the first one started has them.
 
 `notifications = false` is the default. Set it to `true` to show a desktop
-notification for each new track while playing, replacing the previous one.
+notification for each new track while playing, replacing the previous one. When
+available, notifications include the track's album art sent inline over D-Bus
+(working both natively and inside the Flatpak sandbox).
 
 ## Themes
 
