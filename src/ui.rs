@@ -1235,6 +1235,8 @@ pub struct App {
     pub artwork_area: Option<Rect>,
     /// How the spectrum is drawn, from configuration.
     pub spectrum_style: crate::config::Spectrum,
+    /// Show audio file format and DSP path in the player.
+    pub audio_details: bool,
     /// Draw the progress bar with braille dots instead of a plain bar.
     pub braille_seek_bar: bool,
     /// Show transport buttons in the player bar.
@@ -1316,6 +1318,7 @@ impl Default for App {
             cell: None,
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),
+            audio_details: true,
             braille_seek_bar: false,
             player_buttons: false,
             layout: crate::config::Layout::default(),
@@ -1372,7 +1375,14 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     // at separators, while cramped terminals show a compact set of full labels.
     // The player carries the spectrum when this run has local audio.
     let strip = strip_rows(app, area.height);
+    let spectrum_gap = u16::from(strip > 0);
     let button_row = u16::from(app.player_buttons && area.height >= 18);
+    let quality = if app.audio_details {
+        crate::presentation::quality(&app.queue_details, app.selected_id.as_deref())
+    } else {
+        Vec::new()
+    };
+    let quality_row = u16::from(!quality.is_empty());
     // A cover needs rows of its own: it must not depend on the spectrum being
     // there, and four rows of player would leave it too small to recognise.
     let cover = if app.artwork.is_some() && area.height >= 24 {
@@ -1380,9 +1390,10 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     } else {
         0
     };
-    let message = message(app, area.width as usize);
+    let player_rows = (4 + quality_row + strip + spectrum_gap + button_row).max(cover);
+    let message = message(app);
     let message_rows = if app.key_hints { 2 } else { 1 };
-    let min_panes = 7 + message_rows + (4 + button_row + strip).max(cover);
+    let min_panes = 7 + message_rows + player_rows;
     let key_hints = hint_rows(
         app,
         area.width as usize,
@@ -1390,7 +1401,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     );
     let rows = Layout::vertical([
         Constraint::Length(2),
-        Constraint::Length((4 + button_row + strip).max(cover)),
+        Constraint::Length(player_rows),
         Constraint::Length(1),
         Constraint::Min(3),
         Constraint::Length(1),
@@ -1426,60 +1437,16 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         ),
         rows[0],
     );
-    let left_width = columns(badge) + columns(&left_text) + columns(&feed);
-    let shortcuts = [
-        ("/ Search", crossterm::event::KeyCode::Char('/')),
-        ("? Help", crossterm::event::KeyCode::Char('?')),
-        ("F2 Settings", crossterm::event::KeyCode::F(2)),
-    ];
-    let shortcuts_width = "/ Search · ? Help · F2 Settings".len();
-    if left_width + 3 + shortcuts_width <= rows[0].width as usize {
-        let dim = Style::default().fg(palette.secondary);
-        let mut x = rows[0].right().saturating_sub(shortcuts_width as u16 + 1);
-        for (index, (label, code)) in shortcuts.into_iter().enumerate() {
-            if index > 0 {
-                frame.render_widget(
-                    Paragraph::new(" · ").style(dim),
-                    Rect {
-                        x,
-                        y: rows[0].y,
-                        width: 3,
-                        height: 1,
-                    },
-                );
-                x += 3;
-            }
-            let rect = Rect {
-                x,
-                y: rows[0].y,
-                width: label.len() as u16,
-                height: 1,
-            };
-            frame.render_widget(Paragraph::new(label).style(dim), rect);
-            app.mouse.add(rect, Spot::Key(code));
-            x += rect.width;
-        }
-    }
-    draw_now_playing(frame, app, rows[1], strip, button_row);
+    draw_now_playing(
+        frame,
+        app,
+        rows[1],
+        &quality,
+        strip,
+        spectrum_gap,
+        button_row,
+    );
     rule(frame, rows[2], palette);
-    let quality = crate::presentation::quality(&app.queue_details, app.selected_id.as_deref());
-    let quality = (1..=quality.len())
-        .rev()
-        .map(|parts| quality[..parts].concat())
-        .find(|text| columns(text) + 6 <= rows[2].width as usize);
-    if let Some(quality) = quality {
-        let width = columns(&quality) as u16 + 2;
-        let label = Rect {
-            x: rows[2].right().saturating_sub(width + 2),
-            y: rows[2].y,
-            width,
-            height: 1,
-        };
-        frame.render_widget(
-            Paragraph::new(format!(" {quality} ")).style(Style::default().fg(palette.secondary)),
-            label,
-        );
-    }
     rule(frame, rows[4], palette);
 
     // A divider between the columns rather than a box around each: the panes
@@ -1519,6 +1486,46 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         message = message.style(status_style(app));
     }
     frame.render_widget(message, rows[5]);
+    if !takes_input(app) && rows[5].height > 0 {
+        let first_line = if app.key_hints {
+            app.status.lines().next().unwrap_or_default().to_owned()
+        } else {
+            status_line(app)
+        };
+        let shortcuts = [
+            ("/ Search", crossterm::event::KeyCode::Char('/')),
+            ("? Help", crossterm::event::KeyCode::Char('?')),
+            ("F2 Settings", crossterm::event::KeyCode::F(2)),
+        ];
+        let shortcuts_width = columns("/ Search · ? Help · F2 Settings");
+        if columns(&first_line) + 2 + shortcuts_width <= rows[5].width as usize {
+            let dim = Style::default().fg(palette.secondary);
+            let mut x = rows[5].right() - shortcuts_width as u16;
+            for (index, (label, code)) in shortcuts.into_iter().enumerate() {
+                if index > 0 {
+                    frame.render_widget(
+                        Paragraph::new(" · ").style(dim),
+                        Rect {
+                            x,
+                            y: rows[5].y,
+                            width: 3,
+                            height: 1,
+                        },
+                    );
+                    x += 3;
+                }
+                let rect = Rect {
+                    x,
+                    y: rows[5].y,
+                    width: label.len() as u16,
+                    height: 1,
+                };
+                frame.render_widget(Paragraph::new(label).style(dim), rect);
+                app.mouse.add(rect, Spot::Key(code));
+                x += rect.width;
+            }
+        }
+    }
     frame.render_widget(
         Paragraph::new(key_hints.join("\n")).style(Style::default().fg(palette.secondary)),
         rows[6],
@@ -1535,22 +1542,14 @@ pub const TAKEN_OVER: &str = "This MA-TUI now plays the music on this computer";
 /// What the bottom of the screen says above the key hints. Without them it is
 /// one line: the status, local audio only when it is in trouble, and the key
 /// that lists the rest.
-fn message(app: &App, width: usize) -> String {
-    const MORE: &str = "? controls";
+fn message(app: &App) -> String {
     if app.editing {
         return format!("Search: {}▏  [Enter: submit · Esc: cancel]", app.query);
     }
     if app.key_hints {
         return format!("{}\n{}", app.status, app.audio_status);
     }
-    let mut line = status_line(app);
-    let used = Line::raw(line.as_str()).width();
-    // The status matters more than the reminder, so it is never cut for it.
-    if !takes_input(app) && used + 2 + MORE.len() <= width {
-        line.push_str(&" ".repeat(width - used - MORE.len()));
-        line.push_str(MORE);
-    }
-    line
+    status_line(app)
 }
 
 /// The status stands out while the server is out of reach.
@@ -1796,7 +1795,15 @@ fn strip_rows(app: &App, height: u16) -> u16 {
 }
 
 /// The player: what is on, what it is doing, and what it sounds like.
-fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, button_row: u16) {
+fn draw_now_playing(
+    frame: &mut Frame,
+    app: &mut App,
+    area: Rect,
+    quality: &[String],
+    strip: u16,
+    spectrum_gap: u16,
+    button_row: u16,
+) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
@@ -1825,11 +1832,14 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
         }
         None => area,
     };
+    let quality_row = u16::from(!quality.is_empty());
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
+        Constraint::Length(quality_row),
         Constraint::Length(strip),
+        Constraint::Length(spectrum_gap),
         Constraint::Length(1),
         Constraint::Length(button_row),
     ])
@@ -1980,23 +1990,31 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, bu
         second[2],
     );
 
+    if quality_row > 0 {
+        let text = (1..=quality.len())
+            .rev()
+            .map(|parts| quality[..parts].concat())
+            .find(|text| columns(text) <= rows[3].width as usize)
+            .unwrap_or_else(|| fit_columns(&quality[0], rows[3].width as usize));
+        frame.render_widget(Paragraph::new(text).style(dim), rows[3]);
+    }
     if strip > 0 {
-        let reason = spectrum(app, rows[3].width);
+        let reason = spectrum(app, rows[4].width);
         // Bars follow the audio, not the state of the interface, so this frame
         // is never the last one while they are on screen.
         app.animating |= reason.is_none();
         crate::visualizer::render(
             frame,
-            rows[3],
+            rows[4],
             palette,
             &app.visualizer,
             reason.as_deref(),
             app.spectrum_style,
         );
     }
-    draw_transport(frame, app, rows[4]);
+    draw_transport(frame, app, rows[6]);
     if button_row > 0 {
-        draw_button_row(frame, app, rows[5]);
+        draw_button_row(frame, app, rows[7]);
     }
 }
 

@@ -804,7 +804,11 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         title.push_str(&format!(" | {sleep}"));
     }
     let mut inner = pane(frame, area, palette, &title, false);
-    let quality = crate::presentation::quality(&app.queue_details, app.selected_id.as_deref());
+    let quality = if app.audio_details {
+        crate::presentation::quality(&app.queue_details, app.selected_id.as_deref())
+    } else {
+        Vec::new()
+    };
     // In the border, where no long title or message takes its place. As much of
     // it as fits there.
     let quality = (1..=quality.len())
@@ -850,9 +854,13 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
             .split(text);
         if ui::spectrum(app, parts[1].width).is_none() {
             app.animating = true;
+            let spec_area = Rect {
+                height: parts[1].height.saturating_sub(1),
+                ..parts[1]
+            };
             crate::visualizer::render(
                 frame,
-                parts[1],
+                spec_area,
                 palette,
                 &app.visualizer,
                 None,

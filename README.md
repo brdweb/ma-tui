@@ -135,9 +135,10 @@ Music Assistant's current queue-item metadata may add compact file details such
 as `FLAC 96 kHz 24-bit stereo` or `MP3 320 kbps`. Failed and reconnecting
 states show a short fixed connection/output reason, never raw server or driver
 diagnostics.
-The player shows the quality of the file in both layouts (on the rule below the
-player in `classic`, in the play bar border in `panes`), whichever speaker plays
-it. Where Music Assistant reports it, the format sent to
+The player shows the quality of the file in both layouts when `audio_details = true`
+(the default, toggleable under **Audio details** in F2 settings): directly below
+the artist name in `classic`, and in the play bar border in `panes`, whichever
+speaker plays it. Where Music Assistant reports it, the format sent to
 the speaker follows if that is another one, then **bit-perfect** or what was done
 to the sound: **levelled** (volume normalization), **DSP**, **crossfade** and the
 playback speed. The speaker itself may still convert it.
@@ -162,7 +163,8 @@ leaves it in both layouts, and in `panes` the **Queue** box shows the queue and
 hides it again. When `player_buttons = true` (**Player buttons** in F2
 settings), both layouts show transport buttons in the player bar. Click the
 progress bar to seek, the title or play state to pause or resume, shuffle/repeat
-labels to toggle modes, the top shortcuts (`/ Search`, `? Help`, `F2 Settings`),
+labels to toggle modes, the bottom-right reminders in `classic` (or top boxes in
+`panes`) for `/ Search`, `? Help` and `F2 Settings`,
 and right-click an item for its menu (in the queue or on the player too).
 
 `track_action` sets what Enter and a double-click do with a track, station or

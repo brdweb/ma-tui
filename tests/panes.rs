@@ -566,6 +566,8 @@ fn the_play_bar_names_the_quality_in_its_border() {
         let line = screen(&mut app, width, 30).pop().unwrap();
         assert!(line.ends_with(end), "{line}");
     }
+    app.audio_details = false;
+    assert!(!last(&mut app).contains("kHz"));
 }
 
 #[test]
