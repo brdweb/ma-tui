@@ -1239,6 +1239,10 @@ pub struct App {
     pub artwork_area: Option<Rect>,
     /// How the spectrum is drawn, from configuration.
     pub spectrum_style: crate::config::Spectrum,
+    /// Draw the progress bar with braille dots instead of a plain bar.
+    pub braille_seek_bar: bool,
+    /// Show transport buttons in the player bar.
+    pub player_buttons: bool,
     pub layout: crate::config::Layout,
     pub track_action: crate::config::TrackAction,
     /// Where the last frame put things, for the mouse.
@@ -1316,6 +1320,8 @@ impl Default for App {
             cell: None,
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),
+            braille_seek_bar: false,
+            player_buttons: false,
             layout: crate::config::Layout::default(),
             track_action: crate::config::TrackAction::default(),
             mouse: crate::mouse::Mouse::default(),
@@ -1370,6 +1376,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     // at separators, while cramped terminals show a compact set of full labels.
     // The player carries the spectrum when this run has local audio.
     let strip = strip_rows(app, area.height);
+    let button_row = u16::from(app.player_buttons && area.height >= 18);
     // A cover needs rows of its own: it must not depend on the spectrum being
     // there, and four rows of player would leave it too small to recognise.
     let cover = if app.artwork.is_some() && area.height >= 24 {
@@ -1379,7 +1386,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     };
     let message = message(app, area.width as usize);
     let message_rows = if app.key_hints { 2 } else { 1 };
-    let min_panes = 7 + message_rows + (4 + strip).max(cover);
+    let min_panes = 7 + message_rows + (4 + button_row + strip).max(cover);
     let key_hints = hint_rows(
         app,
         area.width as usize,
@@ -1387,7 +1394,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     );
     let rows = Layout::vertical([
         Constraint::Length(2),
-        Constraint::Length((4 + strip).max(cover)),
+        Constraint::Length((4 + button_row + strip).max(cover)),
         Constraint::Length(1),
         Constraint::Min(3),
         Constraint::Length(1),
@@ -1424,7 +1431,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         ),
         rows[0],
     );
-    draw_now_playing(frame, app, rows[1], strip);
+    draw_now_playing(frame, app, rows[1], strip, button_row);
     rule(frame, rows[2], palette);
     rule(frame, rows[4], palette);
 
@@ -1742,7 +1749,7 @@ fn strip_rows(app: &App, height: u16) -> u16 {
 }
 
 /// The player: what is on, what it is doing, and what it sounds like.
-fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
+fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16, button_row: u16) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
@@ -1777,6 +1784,7 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
         Constraint::Length(1),
         Constraint::Length(strip),
         Constraint::Length(1),
+        Constraint::Length(button_row),
     ])
     .split(area);
 
@@ -1888,6 +1896,91 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
         );
     }
     draw_transport(frame, app, rows[4]);
+    if button_row > 0 {
+        draw_button_row(frame, app, rows[5]);
+    }
+}
+
+/// The buttons of the player that fit in `width`: what each says, the key it
+/// stands for and whether what it switches is on.
+pub(crate) fn player_buttons(
+    app: &App,
+    width: u16,
+) -> Vec<(&'static str, crossterm::event::KeyCode, bool)> {
+    use crossterm::event::KeyCode;
+    if !app.player_buttons {
+        return Vec::new();
+    }
+    let queue = &app.queue_details;
+    let repeats = matches!(queue["repeat_mode"].as_str(), Some("all" | "one"));
+    let liked = queue["current_item"]["media_item"]["favorite"] == true;
+    let mut buttons = vec![
+        ("[Prev]", KeyCode::Char('<'), false),
+        ("[Play/Pause]", KeyCode::Char(' '), false),
+        ("[Next]", KeyCode::Char('>'), false),
+        (
+            "[Shuffle]",
+            KeyCode::Char('z'),
+            queue["shuffle_enabled"] == true,
+        ),
+        ("[Repeat]", KeyCode::Char('l'), repeats),
+        ("[Like]", KeyCode::Char('F'), liked),
+        ("[Vol-]", KeyCode::Char('-'), false),
+        ("[Vol+]", KeyCode::Char('+'), false),
+    ];
+    let fits = |buttons: &[(&str, KeyCode, bool)]| {
+        let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
+        wide <= width as usize + 1
+    };
+    if !fits(&buttons) {
+        buttons.drain(3..6);
+    }
+    if !fits(&buttons) {
+        buttons.clear();
+    }
+    buttons
+}
+
+pub(crate) fn draw_braille_bar(frame: &mut Frame, area: Rect, ratio: f64, palette: Palette) {
+    let width = area.width as usize;
+    let filled = (ratio.clamp(0.0, 1.0) * width as f64).round() as usize;
+    let dim = Style::default().fg(palette.secondary);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("⣿".repeat(filled), Style::default().fg(palette.accent)),
+            Span::styled("⣉".repeat(width - filled), dim),
+        ])),
+        area,
+    );
+}
+
+fn draw_button_row(frame: &mut Frame, app: &App, area: Rect) {
+    let buttons = player_buttons(app, area.width);
+    if buttons.is_empty() {
+        return;
+    }
+    let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
+    let start = (area.width as usize).saturating_sub(wide - 1) / 2;
+    let mut x = area.x + start as u16;
+    let mut row = vec![Span::raw(" ".repeat(start))];
+    for (label, code, on) in buttons {
+        let button = Rect {
+            x,
+            y: area.y,
+            width: label.len() as u16,
+            height: 1,
+        };
+        app.mouse.add(button.intersection(area), Spot::Key(code));
+        x += button.width + 1;
+        let colour = if on {
+            app.palette.accent
+        } else {
+            app.palette.foreground
+        };
+        row.push(Span::styled(label, Style::default().fg(colour)));
+        row.push(Span::raw(" "));
+    }
+    frame.render_widget(Paragraph::new(Line::from(row)), area);
 }
 
 fn on_off(value: bool) -> &'static str {
@@ -1939,13 +2032,17 @@ fn draw_transport(frame: &mut Frame, app: &App, area: Rect) {
         ])),
         columns[0],
     );
-    frame.render_widget(
-        Gauge::default()
-            .ratio(progress(app))
-            .gauge_style(Style::default().fg(palette.accent).bg(palette.selection))
-            .label(""),
-        columns[1],
-    );
+    if app.braille_seek_bar {
+        draw_braille_bar(frame, columns[1], progress(app), palette);
+    } else {
+        frame.render_widget(
+            Gauge::default()
+                .ratio(progress(app))
+                .gauge_style(Style::default().fg(palette.accent).bg(palette.selection))
+                .label(""),
+            columns[1],
+        );
+    }
     let volume = match player {
         Some(p) if p.details["volume_muted"] == true => "  MUTED".into(),
         Some(p) => p.volume.map_or("  VOL —".into(), |v| format!("  VOL {v}")),

@@ -35,11 +35,13 @@ pub const NOTIFICATIONS: usize = 12;
 pub const ARRANGEMENT: usize = 13;
 pub const ART: usize = 14;
 pub const SPECTRUM: usize = 15;
-pub const HINTS: usize = 16;
-pub const MOUSE: usize = 17;
-pub const CONFIRM: usize = 18;
+pub const BRAILLE_SEEK_BAR: usize = 16;
+pub const PLAYER_BUTTONS: usize = 17;
+pub const HINTS: usize = 18;
+pub const MOUSE: usize = 19;
+pub const CONFIRM: usize = 20;
 /// The first of the library's entries, which are a field each.
-pub const LIBRARY: usize = 19;
+pub const LIBRARY: usize = 21;
 /// Custom colors stored in `~/.config/ma-tui/colors.toml`.
 pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
 pub const COLOR_BACKGROUND: usize = COLORS;
@@ -77,6 +79,8 @@ const LABELS: [&str; SAVE] = [
     "Layout",
     "Album art",
     "Spectrum",
+    "Braille seek bar",
+    "Player buttons",
     "Key hints",
     "Mouse",
     "Ask before quitting",
@@ -282,6 +286,8 @@ impl Settings {
                 &[Spectrum::Braille, Spectrum::Blocks, Spectrum::Off],
                 forward,
             ),
+            BRAILLE_SEEK_BAR => config.braille_seek_bar = !config.braille_seek_bar,
+            PLAYER_BUTTONS => config.player_buttons = !config.player_buttons,
             HINTS => config.key_hints = !config.key_hints,
             MOUSE => config.mouse = !config.mouse,
             CONFIRM => config.confirm_quit = !config.confirm_quit,
@@ -435,6 +441,8 @@ impl Settings {
                 Spectrum::Off => "off",
             }
             .into(),
+            BRAILLE_SEEK_BAR => on_off(config.braille_seek_bar),
+            PLAYER_BUTTONS => on_off(config.player_buttons),
             HINTS => on_off(config.key_hints),
             MOUSE => on_off(config.mouse),
             CONFIRM => on_off(config.confirm_quit),
@@ -472,6 +480,8 @@ impl Settings {
             ARRANGEMENT => "Classic has the player on top. Panes has a library sidebar and the player at the bottom.",
             ART => "Automatic picks the best your terminal can draw. Blocks work in every terminal.",
             SPECTRUM => "The bars that move with the music. Braille is finer. Use blocks if your font has no braille characters.",
+            BRAILLE_SEEK_BAR => "Draw the seek bar with braille dots instead of a plain bar. Needs a font with braille glyphs.",
+            PLAYER_BUTTONS => "Show transport buttons in the player bar. Clicking them needs Mouse on.",
             HINTS => "Name the keys at the bottom of the screen.",
             MOUSE => "Click and scroll in MA-TUI. Selecting text then needs Shift.",
             CONFIRM => "Ask when q is pressed. Ctrl-C always quits at once.",
@@ -1081,6 +1091,8 @@ pub fn only_display(a: &Config, b: &Config) -> bool {
 /// Apply the settings that concern only the screen.
 pub fn show(app: &mut App, config: &Config) {
     app.spectrum_style = config.spectrum;
+    app.braille_seek_bar = config.braille_seek_bar;
+    app.player_buttons = config.player_buttons;
     app.key_hints = config.key_hints;
     app.confirm_quit = config.confirm_quit;
     if app.layout != config.layout {
@@ -1163,6 +1175,8 @@ mod tests {
         );
         assert_eq!(change(|c| c.track_action = TrackAction::Play), (true, true));
         assert_eq!(change(|c| c.spectrum = Spectrum::Off), (true, true));
+        assert_eq!(change(|c| c.braille_seek_bar = true), (true, true));
+        assert_eq!(change(|c| c.player_buttons = true), (true, true));
         assert_eq!(change(|c| c.album_art = AlbumArt::Off), (true, false));
         assert_eq!(change(|c| c.notifications = true), (true, false));
         assert_eq!(change(|c| c.player_name = "Desk".into()), (false, false));

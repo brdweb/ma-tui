@@ -110,7 +110,8 @@ Non-secret settings live at `$XDG_CONFIG_HOME/ma-tui/config.toml` (mode 0600);
 `--config PATH` selects another file and `--init` creates one without overwriting
 an existing file. Keep `player_id` unchanged to retain the same Music Assistant
 speaker identity; `player_name` is what this computer advertises. `spectrum`
-(`braille`, `blocks` or `off`) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
+(`braille`, `blocks` or `off`), `braille_seek_bar` (`false` by default), `player_buttons`
+(`false` by default) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
 `off`) choose how the player draws; `key_hints` (`true` or `false`, also in F2
 settings) controls the bottom key hints and `layout` (`classic` or `panes`, there
 too) how the screen is arranged. `mpris = true` enables desktop player integration;
@@ -155,9 +156,10 @@ It is off by default because selecting text then needs Shift held. A click selec
 a row and a click on the selected row does what Enter does, except that a track or
 anything else that plays needs a double-click; in the `panes` sidebar one click is
 enough. The wheel moves through the list under the pointer, and changes the volume
-over the player. In the `panes` layout, **‹ Back** in a pane's title leaves it, the
-**Queue** box shows the queue and hides it again, and the player has transport
-buttons too. Click the progress bar to seek, the play state to pause or resume,
+over the player. In the `panes` layout, **‹ Back** in a pane's title leaves it and the
+**Queue** box shows the queue and hides it again. When `player_buttons = true`
+(**Player buttons** in F2 settings), both layouts show transport buttons in the
+player bar. Click the progress bar to seek, the play state to pause or resume,
 and right-click an item for its menu (in the queue or on the player too).
 
 `track_action` sets what Enter and a double-click do with a track, station or
@@ -283,8 +285,9 @@ delayed more than three seconds are dropped.
 
 The spectrum is part of the player whenever local audio is on and the terminal is
 tall enough. It is drawn in braille; set `spectrum = "blocks"` for a font without
-braille coverage. `"off"` hides it. The seek bar of the `panes` layout is braille
-too, except with `"blocks"`. The bars analyze the audio MA-TUI itself is playing, aligned to
+braille coverage. `"off"` hides it. Set `braille_seek_bar = true` (**Braille seek
+bar** in F2 settings) to draw the seek bar with braille dots in either layout.
+The bars analyze the audio MA-TUI itself is playing, aligned to
 when each sample is scheduled to be emitted — device buffering and acoustic
 latency are not measured. A remote speaker's audio never passes through this
 computer, so the strip names the playing speaker instead of inventing a display.

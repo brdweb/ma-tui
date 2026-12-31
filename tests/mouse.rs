@@ -148,45 +148,48 @@ fn one_click_in_the_sidebar_goes_there() {
 #[test]
 fn the_player_seeks_pauses_and_changes_volume() {
     for layout in [Layout::Classic, Layout::Panes] {
-        let mut app = app(layout);
-        let rows = screen(&mut app);
-        let volume = send(&mut app, "Now this", MouseEventKind::ScrollUp);
-        assert!(matches!(
-            volume,
-            Some(Action::Command(Command::Player {
-                name: "volume_up",
-                ..
-            }))
-        ));
-        let label = if layout == Layout::Panes {
-            "▶ Now this"
-        } else {
-            "▶ PLAYING"
-        };
-        assert!(send(&mut app, label, CLICK) == Some(Action::Toggle));
+        for braille in [false, true] {
+            let mut app = app(layout);
+            app.braille_seek_bar = braille;
+            let rows = screen(&mut app);
+            let volume = send(&mut app, "Now this", MouseEventKind::ScrollUp);
+            assert!(matches!(
+                volume,
+                Some(Action::Command(Command::Player {
+                    name: "volume_up",
+                    ..
+                }))
+            ));
+            let label = if layout == Layout::Panes {
+                "▶ Now this"
+            } else {
+                "▶ PLAYING"
+            };
+            assert!(send(&mut app, label, CLICK) == Some(Action::Toggle));
 
-        // The middle of the bar is the middle of the track.
-        let (row, start, width) = if layout == Layout::Panes {
-            let row = rows.iter().position(|row| row.contains("(-")).unwrap();
-            let bar = |c: &char| matches!(c, '⣿' | '⣉');
-            let start = rows[row].chars().position(|c| bar(&c)).unwrap();
-            (row, start, rows[row].chars().filter(bar).count())
-        } else {
-            let row = rows
-                .iter()
-                .position(|row| row.contains("▶ PLAYING"))
-                .unwrap();
-            (row, 12, 120 - 24)
-        };
-        let middle = (start + width / 2) as u16;
-        let Some(Action::Seek(position)) = at(&mut app, middle, row as u16, CLICK) else {
-            panic!("a click on the bar seeks");
-        };
-        assert!((position - 100.0).abs() < 2.0, "{position}");
+            // The middle of the bar is the middle of the track.
+            let (row, start, width) = if layout == Layout::Panes {
+                let row = rows.iter().position(|row| row.contains("(-")).unwrap();
+                let bar = |c: &char| matches!(c, '━' | '─' | '⣿' | '⣉');
+                let start = rows[row].chars().position(|c| bar(&c)).unwrap();
+                (row, start, rows[row].chars().filter(bar).count())
+            } else {
+                let row = rows
+                    .iter()
+                    .position(|row| row.contains("▶ PLAYING"))
+                    .unwrap();
+                (row, 12, 120 - 24)
+            };
+            let middle = (start + width / 2) as u16;
+            let Some(Action::Seek(position)) = at(&mut app, middle, row as u16, CLICK) else {
+                panic!("a click on the bar seeks");
+            };
+            assert!((position - 100.0).abs() < 2.0, "{position}");
 
-        app.players[0].available = false;
-        screen(&mut app);
-        assert!(at(&mut app, middle, row as u16, CLICK).is_none());
+            app.players[0].available = false;
+            screen(&mut app);
+            assert!(at(&mut app, middle, row as u16, CLICK).is_none());
+        }
     }
 }
 
@@ -693,43 +696,47 @@ fn the_queue_box_shows_the_queue_and_returns() {
 
 #[test]
 fn the_player_has_buttons_that_leave_room_for_a_message() {
-    let mut app = app(Layout::Panes);
-    app.mouse.enabled = true;
-    app.status = "Connected".into();
-    app.artist = "Some artist".into();
-    app.queue_details = json!({"current_item": {"media_item": {
-        "uri": "library://track/5", "item_id": "5", "provider": "library",
-        "media_type": "track", "name": "Now this", "favorite": false
-    }}});
-    let mut click = |label: &str| send(&mut app, label, CLICK).unwrap();
-    assert!(click("[Prev]") == Action::Previous);
-    assert!(click("[Play/Pause]") == Action::Toggle);
-    assert!(click("[Next]") == Action::Next);
-    for (label, command) in [("[Shuffle]", "shuffle"), ("[Repeat]", "repeat")] {
-        assert!(matches!(click(label),
-            Action::Command(Command::Queue { name, .. }) if name == command));
-    }
-    assert!(matches!(
-        click("[Like]"),
-        Action::Favorite { favorite: true, .. }
-    ));
-    for (label, command) in [("[Vol-]", "volume_down"), ("[Vol+]", "volume_up")] {
-        assert!(matches!(click(label),
-            Action::Command(Command::Player { name, .. }) if name == command));
-    }
-    let text = screen(&mut app).concat();
-    assert!(text.contains("Connected") && text.contains("Some artist"));
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        app.mouse.enabled = true;
+        assert!(!screen(&mut app).concat().contains("[Prev]"));
+        app.player_buttons = true;
+        app.status = "Connected".into();
+        app.artist = "Some artist".into();
+        app.queue_details = json!({"current_item": {"media_item": {
+            "uri": "library://track/5", "item_id": "5", "provider": "library",
+            "media_type": "track", "name": "Now this", "favorite": false
+        }}});
+        let mut click = |label: &str| send(&mut app, label, CLICK).unwrap();
+        assert!(click("[Prev]") == Action::Previous);
+        assert!(click("[Play/Pause]") == Action::Toggle);
+        assert!(click("[Next]") == Action::Next);
+        for (label, command) in [("[Shuffle]", "shuffle"), ("[Repeat]", "repeat")] {
+            assert!(matches!(click(label),
+                Action::Command(Command::Queue { name, .. }) if name == command));
+        }
+        assert!(matches!(
+            click("[Like]"),
+            Action::Favorite { favorite: true, .. }
+        ));
+        for (label, command) in [("[Vol-]", "volume_down"), ("[Vol+]", "volume_up")] {
+            assert!(matches!(click(label),
+                Action::Command(Command::Player { name, .. }) if name == command));
+        }
+        let text = screen(&mut app).concat();
+        assert!(text.contains("Connected") && text.contains("Some artist"));
 
-    // A long message is shown whole, and the buttons stay where they are.
-    let place = |rows: Vec<String>| rows.iter().position(|row| row.contains("[Prev]"));
-    let before = place(screen(&mut app));
-    app.status = "Command failed (not retried): the server took too long to answer".into();
-    let rows = screen(&mut app);
-    assert!(rows.concat().contains(&app.status));
-    assert_eq!(place(rows), before);
+        // A long message is shown whole, and the buttons stay where they are.
+        let place = |rows: Vec<String>| rows.iter().position(|row| row.contains("[Prev]"));
+        let before = place(screen(&mut app));
+        app.status = "Command failed (not retried): the server took too long to answer".into();
+        let rows = screen(&mut app);
+        assert!(rows.concat().contains(&app.status));
+        assert_eq!(place(rows), before);
 
-    app.mouse.enabled = false;
-    assert!(!screen(&mut app).concat().contains("[Prev]"));
+        app.player_buttons = false;
+        assert!(!screen(&mut app).concat().contains("[Prev]"));
+    }
 }
 
 #[test]
