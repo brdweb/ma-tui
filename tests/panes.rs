@@ -484,3 +484,86 @@ fn the_spectrum_can_be_turned_off() {
         assert_eq!(screen(&mut app, 130, 40), without);
     }
 }
+
+#[test]
+fn the_queue_beside_the_table_names_the_artists() {
+    let mut app = app();
+    app.queue[0].artist = "Short Name".into();
+    app.queue[2].title = "A title that is much too long for the narrow queue".into();
+    app.queue[2].artist = "An artist with a long name as well".into();
+    open(&mut app, vec![track(1)]);
+    for width in [150, 200] {
+        let rows = screen(&mut app, width, 40);
+        assert!(rows.concat().contains("Queued 1 · Short Name"));
+        // Without an artist there is nothing to separate.
+        assert!(!rows.concat().contains("Queued 2 ·"));
+        // Neither pushes the other out, nor the length after them.
+        let line = &rows[row(&rows, "A title that")];
+        assert!(line.contains("… · An artist"), "{line}");
+        assert!(line.contains("3:00"), "{line}");
+    }
+}
+
+#[test]
+fn a_roomy_queue_has_a_column_of_albums() {
+    let mut app = app();
+    app.focus = Focus::Queue;
+    let header = |rows: &[String]| rows[row(rows, "Length")].clone();
+    // Nothing queued names an album, so there is no empty column.
+    assert!(!header(&screen(&mut app, 140, 34)).contains("Album"));
+
+    app.queue[0].media = Some(track(1));
+    app.queue[0].artist = "First, Second · Some album".into();
+    app.queue[2].media = Some(Media::parse(
+        &json!({"name": "Queued 3", "media_type": "podcast_episode",
+            "podcast": {"name": "Some show"}}),
+        "track",
+    ));
+    app.queue[2].artist = "Some show".into();
+    let rows = screen(&mut app, 140, 34);
+    let head = header(&rows);
+    let line = &rows[row(&rows, "Queued 1")];
+    assert!(!line.contains("Second · "), "{line}");
+    // Cells are compared by column, as the borders take several bytes.
+    let at = |line: &str, text: &str| line[..line.find(text).unwrap()].chars().count();
+    assert_eq!(at(line, "First, Second"), at(&head, "Artist"));
+    assert_eq!(at(line, "Some album"), at(&head, "Album"));
+    // An episode has no album, and keeps its show.
+    let line = &rows[row(&rows, "Queued 3")];
+    assert_eq!(at(line, "Some show"), at(&head, "Artist"));
+
+    // With less room the album follows the artists.
+    let rows = screen(&mut app, 100, 34);
+    assert!(!header(&rows).contains("Album"));
+    assert!(rows[row(&rows, "Queued 1")].contains("First, Second · Some"));
+}
+
+#[test]
+fn the_play_bar_names_the_quality_in_its_border() {
+    let mut app = app();
+    let last = |app: &mut App| screen(app, 100, 30).pop().unwrap();
+    assert!(!last(&mut app).contains("kHz"));
+    app.queue_details = json!({"current_item": {"streamdetails": {"audio_format": {
+        "content_type": "flac", "sample_rate": 96000, "bit_depth": 24, "channels": 2
+    }}}});
+    app.title = "A long title ".repeat(20);
+    app.status = "Failed ".repeat(30);
+    let line = last(&mut app);
+    assert!(line.ends_with("─ FLAC 96 kHz 24-bit ─╯"), "{line}");
+
+    // What does not fit is left out from the end.
+    app.queue_details["current_item"]["streamdetails"]["audio_processing"] = json!({
+        "queue_processing": {"normalization": {"mode": "dynamic"}},
+        "outputs": [{"output_format": {"content_type": "flac", "sample_rate": 48000, "bit_depth": 16}}]
+    });
+    for (width, end) in [
+        (
+            100,
+            "─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled ─╯",
+        ),
+        (50, "─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit ─╯"),
+    ] {
+        let line = screen(&mut app, width, 30).pop().unwrap();
+        assert!(line.ends_with(end), "{line}");
+    }
+}

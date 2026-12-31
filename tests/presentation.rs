@@ -768,3 +768,95 @@ fn a_command_is_only_mentioned_when_its_answer_is_slow() {
     app.expire_notice(after(5000));
     assert_eq!(app.status, "Disconnected · data stale");
 }
+
+#[test]
+fn quality_names_what_matters_for_the_kind_of_file() {
+    let quality = |format: serde_json::Value| {
+        let queue = serde_json::json!({
+            "current_item": {"streamdetails": {"audio_format": format}}
+        });
+        let mut parts = ma_tui::presentation::quality(&queue, None);
+        assert!(parts.len() < 2);
+        parts.pop()
+    };
+    // As Music Assistant sends them: kbps, and a bit depth for every file.
+    for (codec, kbps, rate, depth, channels, expected) in [
+        ("flac", 2304, 96000, 24, 2, "FLAC 96 kHz 24-bit"),
+        ("mp3", 320, 44100, 16, 2, "MP3 320 kbps 44.1 kHz"),
+        ("ogg", 0, 44100, 16, 2, "OGG 44.1 kHz"),
+        ("aac", 256000, 48000, 16, 1, "AAC 256 kbps 48 kHz mono"),
+        ("flac", 0, 48000, 16, 6, "FLAC 48 kHz 16-bit 6ch"),
+        ("s24le", 0, 48000, 24, 2, "PCM 48 kHz 24-bit"),
+    ] {
+        let format = serde_json::json!({
+            "content_type": codec, "codec_type": "?", "bit_rate": kbps,
+            "sample_rate": rate, "bit_depth": depth, "channels": channels
+        });
+        assert_eq!(quality(format).as_deref(), Some(expected));
+    }
+    assert_eq!(quality(serde_json::json!({"content_type": "?"})), None);
+    assert_eq!(quality(serde_json::Value::Null), None);
+}
+
+#[test]
+fn quality_says_what_becomes_of_the_file_for_the_player() {
+    use serde_json::json;
+    let flac = |rate, depth| {
+        json!({"content_type": "flac", "codec_type": "?", "sample_rate": rate,
+            "bit_depth": depth, "channels": 2, "bit_rate": 0})
+    };
+    let plain = json!({"normalization": null, "playback_speed": 1.0, "crossfade_mode": "disabled"});
+    let output = |ids: &[&str], format, bit_perfect: Option<bool>, dsp| {
+        json!({"player_ids": ids, "output_format": format, "dsp": dsp,
+            "fidelity": {"quality": "lossless", "bit_perfect": bit_perfect}})
+    };
+    let shown = |queue, outputs, player| {
+        ma_tui::presentation::quality(
+            &json!({"current_item": {"streamdetails": {"audio_format": flac(96000, 24),
+                "audio_processing": {"queue_processing": queue, "outputs": outputs}}}}),
+            player,
+        )
+        .concat()
+    };
+    let no_dsp = json!({"state": "disabled", "filters": []});
+    let same = output(&["one"], flac(96000, 24), Some(true), no_dsp.clone());
+    assert_eq!(
+        shown(plain.clone(), json!([same]), Some("one")),
+        "FLAC 96 kHz 24-bit · bit-perfect"
+    );
+    let less = output(&["two"], flac(48000, 16), Some(false), no_dsp.clone());
+    let converted = "FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit";
+    let both = json!([same, less]);
+    assert_eq!(shown(plain.clone(), both.clone(), Some("two")), converted);
+    // Not known which of them it is.
+    for player in [None, Some("group")] {
+        assert_eq!(
+            shown(plain.clone(), both.clone(), player),
+            "FLAC 96 kHz 24-bit"
+        );
+    }
+    // One output is what everyone gets, whoever is named for it.
+    assert_eq!(
+        shown(plain.clone(), json!([less]), Some("group")),
+        converted
+    );
+
+    let busy = json!({"normalization": {"mode": "measurement_only", "applied_gain_db": -4.5},
+        "playback_speed": 1.5, "crossfade_mode": "smart_crossfade"});
+    let equalized = json!({"state": "enabled", "filters": [{"type": "tone_control"}]});
+    let altered = output(&["one"], flac(96000, 24), Some(false), equalized);
+    assert_eq!(
+        shown(busy, json!([altered]), Some("one")),
+        "FLAC 96 kHz 24-bit · levelled, DSP, crossfade, 1.5×"
+    );
+    // What the source did itself, and a gain of nothing, are not changes.
+    let source = json!({"normalization": {"mode": "source"}, "crossfade_mode": "source"});
+    let zero = json!({"normalization": {"mode": "fixed_gain", "applied_gain_db": 0.0}});
+    for queue in [source, zero, json!(null)] {
+        let unknown = output(&["one"], json!(null), None, no_dsp.clone());
+        assert_eq!(
+            shown(queue, json!([unknown]), Some("one")),
+            "FLAC 96 kHz 24-bit"
+        );
+    }
+}
