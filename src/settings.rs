@@ -271,11 +271,25 @@ impl Settings {
             MPRIS => config.mpris = !config.mpris,
             NOTIFICATIONS => config.notifications = !config.notifications,
             AUDIO_DETAILS => config.audio_details = !config.audio_details,
-            ARRANGEMENT => cycle(
-                &mut config.layout,
-                &[Arrangement::Classic, Arrangement::Panes],
-                forward,
-            ),
+            ARRANGEMENT => {
+                if config.custom_layout.is_some() {
+                    cycle(
+                        &mut config.layout,
+                        &[
+                            Arrangement::Classic,
+                            Arrangement::Panes,
+                            Arrangement::Custom,
+                        ],
+                        forward,
+                    );
+                } else {
+                    cycle(
+                        &mut config.layout,
+                        &[Arrangement::Classic, Arrangement::Panes],
+                        forward,
+                    );
+                }
+            }
             ART => cycle(
                 &mut config.album_art,
                 &[
@@ -437,6 +451,7 @@ impl Settings {
             ARRANGEMENT => match config.layout {
                 Arrangement::Classic => "classic",
                 Arrangement::Panes => "panes",
+                Arrangement::Custom => "custom",
             }
             .into(),
             ART => match config.album_art {
@@ -496,7 +511,7 @@ impl Settings {
             MPRIS => "Let the media keys and desktop bars control the player.",
             NOTIFICATIONS => "Show a desktop notification when the track changes. Needs media keys on.",
             AUDIO_DETAILS => "Show audio format and DSP path in the player (below the artist in classic, in the play bar border in panes).",
-            ARRANGEMENT => "Classic has the player on top. Panes has a library sidebar and the player at the bottom.",
+            ARRANGEMENT => "Classic uses bordered panes with the big player on top. Panes puts the library in a sidebar and a compact player at the bottom.",
             ART => "Automatic picks the best your terminal can draw. Blocks work in every terminal.",
             SPECTRUM => "The bars that move with the music. Braille is finer. Use blocks if your font has no braille characters.",
             SOURCE => "Show whether music comes from Spotify, Plex and so on: by name where there is room, as two letters, or off.",
@@ -927,7 +942,7 @@ fn parse_devices(listing: &str) -> Vec<(String, String)> {
 
 enum Update {
     Devices(Vec<(String, String)>),
-    Saved(Result<(Config, String), String>),
+    Saved(Box<Result<(Config, String), String>>),
 }
 
 /// Shows the settings in an `App` and saves them, without waiting in the
@@ -1063,7 +1078,7 @@ impl Editor {
                 Ok::<_, anyhow::Error>((config, token))
             }
             .await;
-            let _ = sender.send(Update::Saved(result.map_err(|e| e.to_string())));
+            let _ = sender.send(Update::Saved(Box::new(result.map_err(|e| e.to_string()))));
         }));
     }
 
@@ -1079,18 +1094,20 @@ impl Editor {
             changed = true;
             match update {
                 Update::Devices(devices) => settings.devices = Some(devices),
-                Update::Saved(Err(message)) => {
-                    settings.busy = false;
-                    settings.message = message;
-                }
-                Update::Saved(Ok((config, token))) => {
-                    self.close(app);
-                    self.config = config.clone();
-                    self.token = Some(token.clone());
-                    app.palette = Palette::default();
-                    crate::theme::reload(&mut app.palette, &self.theme_paths);
-                    return (true, Some((config, token)));
-                }
+                Update::Saved(saved) => match *saved {
+                    Err(message) => {
+                        settings.busy = false;
+                        settings.message = message;
+                    }
+                    Ok((config, token)) => {
+                        self.close(app);
+                        self.config = config.clone();
+                        self.token = Some(token.clone());
+                        app.palette = Palette::default();
+                        crate::theme::reload(&mut app.palette, &self.theme_paths);
+                        return (true, Some((config, token)));
+                    }
+                },
             }
         }
         (changed, None)
@@ -1132,6 +1149,7 @@ pub fn show(app: &mut App, config: &Config) {
         app.narrowing = false;
     }
     app.layout = config.layout;
+    app.custom_layout = config.custom_layout.clone();
     app.source = config.source;
     app.track_action = config.track_action;
     app.music.hide(&config.library_hidden);
@@ -1200,6 +1218,7 @@ mod tests {
             (same_speaker(&old, &new), only_display(&old, &new))
         };
         assert_eq!(change(|c| c.layout = Arrangement::Panes), (true, true));
+        assert_eq!(change(|c| c.layout = Arrangement::Custom), (true, true));
         assert_eq!(change(|c| c.volume = 100), (true, true));
         assert_eq!(change(|c| c.remember_volume = true), (true, true));
         assert_eq!(change(|c| c.confirm_quit = true), (true, true));

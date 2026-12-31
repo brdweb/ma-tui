@@ -117,11 +117,44 @@ pub(crate) fn pane(
     inner
 }
 
+/// A bordered pane whose focused title uses a filled accent badge (used by the
+/// default pane-based classic layout and custom pane layouts).
+pub(crate) fn framed_pane(
+    frame: &mut Frame,
+    area: Rect,
+    palette: Palette,
+    title: &str,
+    focused: bool,
+) -> Rect {
+    let border_colour = if focused {
+        palette.accent
+    } else {
+        palette.secondary
+    };
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_colour));
+    if !title.is_empty() {
+        let title = ui::fit_columns(title, area.width.saturating_sub(4) as usize);
+        let title_style = if focused {
+            palette.filled()
+        } else {
+            Style::default()
+                .fg(palette.secondary)
+                .add_modifier(Modifier::BOLD)
+        };
+        block = block.title(Span::styled(format!(" {title} "), title_style));
+    }
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    inner
+}
+
 /// Starts the title of a pane that there is a way back from.
 const BACK: &str = "‹ Back";
 
 /// Make that part of the title clickable, with the spaces around it.
-fn back(app: &App, area: Rect, spot: Spot) {
+pub(crate) fn back(app: &App, area: Rect, spot: Spot) {
     let label = Rect {
         x: area.x + 1,
         width: ui::columns(BACK) as u16 + 2,
@@ -229,22 +262,12 @@ impl Rows<'_> {
     }
 }
 
-fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
+pub(crate) fn draw_library(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
-    let wanted = (app.players.len() as u16).max(1) + 2 + ui::connection_rows(app);
-    let parts = Layout::vertical([
-        Constraint::Min(3),
-        Constraint::Length(wanted.min(area.height / 2).max(3)),
-    ])
-    .split(area);
-
     let at_home = app.music.page.target == Target::Home;
     let focused = app.focus == Focus::Library || (app.focus == Focus::Music && at_home);
-    app.mouse.add(parts[0], Spot::Pane(Pane::Library));
-    app.mouse.add(parts[1], Spot::Pane(Pane::Players));
-    let library = pane(frame, parts[0], palette, "Library", focused);
-    // The home page holds the cursor while it is current, and is first in the
-    // history once something was opened from it.
+    app.mouse.add(area, Spot::Pane(Pane::Library));
+    let library = pane(frame, area, palette, "Library", focused);
     let home = if at_home {
         &app.music.page
     } else {
@@ -266,6 +289,19 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         }
         .draw(frame, app, library);
     }
+}
+
+fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
+    let palette = app.palette;
+    let wanted = (app.players.len() as u16).max(1) + 2 + ui::connection_rows(app);
+    let parts = Layout::vertical([
+        Constraint::Min(3),
+        Constraint::Length(wanted.min(area.height / 2).max(3)),
+    ])
+    .split(area);
+
+    draw_library(frame, app, parts[0]);
+    app.mouse.add(parts[1], Spot::Pane(Pane::Players));
 
     let focused = app.focus == Focus::Players;
     let area = pane(frame, parts[1], palette, "Players", focused);
@@ -378,7 +414,7 @@ fn count(app: &App, focus: Focus, shown: usize, all: usize) -> String {
 
 /// The filter of a pane at the right of its top border: what it is, or how to
 /// start one where the title leaves room to say so.
-fn filter_label(frame: &mut Frame, app: &App, area: Rect, pane: Pane, focused: bool) {
+pub(crate) fn filter_label(frame: &mut Frame, app: &App, area: Rect, pane: Pane, focused: bool) {
     let focus = match pane {
         Pane::Queue => Focus::Queue,
         Pane::Search => Focus::Search,
@@ -998,7 +1034,7 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
+pub(crate) fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);

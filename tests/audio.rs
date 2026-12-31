@@ -4,6 +4,9 @@ mod audio;
 #[allow(dead_code)]
 #[path = "../src/config.rs"]
 mod config;
+#[allow(dead_code)]
+#[path = "../src/layout.rs"]
+mod layout;
 
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
