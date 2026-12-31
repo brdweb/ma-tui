@@ -62,9 +62,10 @@ ma-tui --setup         # Edit connection/login and local speaker settings
 ma-tui --demo          # Offline preview; never connects or opens audio
 ```
 
-Press **F2** for connection settings and **? / F1** for playback controls. Set the
-server URL, speaker name and audio output, then select **Test connection and save
-login**. The settings screen takes either a Music Assistant username/password or a
+Press **F2** for the settings and **? / F1** for playback controls. Set the
+server URL, speaker name and audio output, then select **Test connection and
+save**. Once there is a login, leaving the credentials empty keeps it, and saving
+the other settings does not need the server. The settings screen takes either a Music Assistant username/password or a
 profile access token; Home Assistant/OAuth users create a profile token in Music
 Assistant and paste it in the masked token field. Use the direct Music Assistant
 base URL, not a Home Assistant dashboard or ingress link.
@@ -73,7 +74,7 @@ Passwords are never saved; the resulting token goes to the desktop Secret Servic
 keyring via `secret-tool` (`libsecret` on Arch). Unlock the keyring if saving
 fails. `MA_TUI_TOKEN` works as a temporary environment override.
 
-New setup enables **Expose this computer as a speaker** by default: MA-TUI
+New setup enables **Use as a speaker** by default: MA-TUI
 registers its persistent Sendspin identity and selects it when it appears.
 Registration issues no play command, but Music Assistant can send audio to the
 endpoint. Opening settings disconnects it until you return; quitting stops local
@@ -200,7 +201,7 @@ playback.
 | c in queue | Clear the active queue and stop playback |
 | Shift-J / Shift-K in queue | Move item down/up |
 | ? / F1 | Open playback/player controls |
-| F2 | Connection settings (temporarily disconnects local speaker) |
+| F2 | Settings (temporarily disconnects local speaker) |
 | r | Reload the music listing, or refresh player/queue state |
 | q / Ctrl-C | Quit and restore terminal |
 

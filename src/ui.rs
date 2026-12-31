@@ -1223,7 +1223,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let palette = app.palette;
     app.mouse.clear();
     if let Some(settings) = &app.settings {
-        settings.draw(frame, palette);
+        settings.draw(frame, palette, &app.mouse);
         return;
     }
     let area = frame.area();
