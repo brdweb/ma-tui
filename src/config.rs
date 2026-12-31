@@ -146,6 +146,10 @@ pub struct Config {
     pub remember_volume: bool,
     /// Switch to `blocks` if the terminal font has no braille glyphs.
     pub spectrum: Spectrum,
+    /// Draw the progress bar with braille dots instead of a plain bar.
+    pub braille_seek_bar: bool,
+    /// Show transport buttons in the player bar (clickable when mouse is on).
+    pub player_buttons: bool,
     /// Show album art, where the terminal and the server can both supply it.
     pub album_art: AlbumArt,
     pub layout: Layout,
@@ -177,6 +181,8 @@ impl Default for Config {
             volume: 50,
             remember_volume: false,
             spectrum: Spectrum::default(),
+            braille_seek_bar: false,
+            player_buttons: false,
             album_art: AlbumArt::default(),
             layout: Layout::default(),
             key_hints: true,

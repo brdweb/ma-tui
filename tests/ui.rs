@@ -1260,3 +1260,42 @@ fn only_routine_notices_expire() {
         assert_eq!(app.status, lasting);
     }
 }
+
+#[test]
+fn classic_renders_braille_seek_bar_and_player_buttons_when_enabled() {
+    for (width, height, expect_buttons) in [(110, 30, true), (50, 16, false)] {
+        let mut app = ui::App {
+            connected: true,
+            selected_id: Some("one".into()),
+            braille_seek_bar: true,
+            player_buttons: true,
+            elapsed: 50.0,
+            duration: 200.0,
+            players: vec![ui::PlayerView {
+                id: "one".into(),
+                available: true,
+                state: "playing".into(),
+                volume: Some(50),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains('⣿') && text.contains('⣉'), "{width}x{height}");
+        assert_eq!(text.contains("[Prev]"), expect_buttons, "{width}x{height}");
+        assert_eq!(
+            text.contains("[Shuffle]"),
+            expect_buttons,
+            "{width}x{height}"
+        );
+    }
+}

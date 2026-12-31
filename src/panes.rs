@@ -755,44 +755,6 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
     .draw(frame, app, area);
 }
 
-/// The buttons of the player that fit in `width`: what each says, the key it
-/// stands for and whether what it switches is on. Without the mouse they would
-/// do nothing, so there are none.
-fn buttons(app: &App, width: u16) -> Vec<(&'static str, KeyCode, bool)> {
-    if !app.mouse.enabled {
-        return Vec::new();
-    }
-    let queue = &app.queue_details;
-    let repeats = matches!(queue["repeat_mode"].as_str(), Some("all" | "one"));
-    let liked = queue["current_item"]["media_item"]["favorite"] == true;
-    let mut buttons = vec![
-        ("[Prev]", KeyCode::Char('<'), false),
-        ("[Play/Pause]", KeyCode::Char(' '), false),
-        ("[Next]", KeyCode::Char('>'), false),
-        (
-            "[Shuffle]",
-            KeyCode::Char('z'),
-            queue["shuffle_enabled"] == true,
-        ),
-        ("[Repeat]", KeyCode::Char('l'), repeats),
-        ("[Like]", KeyCode::Char('F'), liked),
-        ("[Vol-]", KeyCode::Char('-'), false),
-        ("[Vol+]", KeyCode::Char('+'), false),
-    ];
-    let fits = |buttons: &[(&str, KeyCode, bool)]| {
-        let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
-        wide <= width as usize + 1
-    };
-    if !fits(&buttons) {
-        // The title of the player has these two, and the menu the third.
-        buttons.drain(3..6);
-    }
-    if !fits(&buttons) {
-        buttons.clear();
-    }
-    buttons
-}
-
 fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
@@ -911,7 +873,7 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     let status = ui::status_line(app);
     let status_style = ui::status_style(app);
     let mut below = Line::styled(status.clone(), status_style);
-    let buttons = buttons(app, text.width);
+    let buttons = ui::player_buttons(app, text.width);
     let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
     if wide > 0 {
         let start = (text.width as usize - (wide - 1)) / 2;
@@ -970,27 +932,28 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         ui::duration(left)
     );
     let bar = (rows[1].width as usize).saturating_sub(ui::columns(&time));
-    app.mouse.add(
-        Rect {
-            x: rows[1].right() - bar as u16,
-            width: bar as u16,
-            ..rows[1]
-        },
-        Spot::Progress,
-    );
-    let filled = (ui::progress(app) * bar as f64).round() as usize;
-    // Blocks are what one asks for with a font that has no braille.
-    let (played, rest) = if app.spectrum_style == crate::config::Spectrum::Blocks {
-        ("━", "─")
-    } else {
-        ("⣿", "⣉")
+    let bar_area = Rect {
+        x: rows[1].right() - bar as u16,
+        width: bar as u16,
+        ..rows[1]
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::raw(time),
-            Span::styled(played.repeat(filled), Style::default().fg(palette.accent)),
-            Span::styled(rest.repeat(bar - filled), dim),
-        ])),
-        rows[1],
-    );
+    let time_area = Rect {
+        width: rows[1].width - bar as u16,
+        ..rows[1]
+    };
+    app.mouse.add(bar_area, Spot::Progress);
+    frame.render_widget(Paragraph::new(time), time_area);
+    let ratio = ui::progress(app);
+    if app.braille_seek_bar {
+        ui::draw_braille_bar(frame, bar_area, ratio, palette);
+    } else {
+        let filled = (ratio * bar as f64).round() as usize;
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("━".repeat(filled), Style::default().fg(palette.accent)),
+                Span::styled("─".repeat(bar - filled), dim),
+            ])),
+            bar_area,
+        );
+    }
 }

@@ -231,6 +231,34 @@ fn the_mouse_is_off_until_it_is_turned_on_in_the_settings() {
     assert!(Config::parse(&text).unwrap().mouse);
 }
 
+#[test]
+fn braille_seek_bar_and_player_buttons_toggle_in_settings_and_apply_to_app() {
+    let mut app = App {
+        settings: Some(Settings::new(Config::default())),
+        ..App::default()
+    };
+    assert!(!app.braille_seek_bar && !app.player_buttons);
+    for (field, get) in [
+        (
+            ma_tui::settings::BRAILLE_SEEK_BAR,
+            (|c: &Config| c.braille_seek_bar) as fn(&Config) -> bool,
+        ),
+        (ma_tui::settings::PLAYER_BUTTONS, |c: &Config| {
+            c.player_buttons
+        }),
+    ] {
+        app.settings.as_mut().unwrap().field = field;
+        assert!(!get(&app.settings.as_ref().unwrap().config));
+        app.key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+        assert!(get(&app.settings.as_ref().unwrap().config));
+    }
+    let config = app.settings.as_ref().unwrap().config.clone();
+    let parsed = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
+    assert!(parsed.braille_seek_bar && parsed.player_buttons);
+    ma_tui::settings::show(&mut app, &parsed);
+    assert!(app.braille_seek_bar && app.player_buttons);
+}
+
 fn screen(app: &mut App, width: u16, height: u16) -> Vec<String> {
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
@@ -300,6 +328,8 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Layout",
             "Album art",
             "Spectrum",
+            "Braille seek bar",
+            "Player buttons",
             "Key hints",
             "Mouse",
             "Ask before quitting",

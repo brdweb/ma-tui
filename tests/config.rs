@@ -147,3 +147,19 @@ fn confirm_quit_and_library_hidden_round_trip() {
     assert_eq!(parsed.library_hidden, cfg.library_hidden);
     assert!(config::Config::parse("player_id = 'test'\nlibrary_hidden = ['nonsense']").is_err());
 }
+
+#[test]
+fn braille_seek_bar_and_player_buttons_default_off_and_round_trip() {
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(!defaults.braille_seek_bar);
+    assert!(!defaults.player_buttons);
+    let cfg =
+        config::Config::parse("player_id = 'test'\nbraille_seek_bar = true\nplayer_buttons = true")
+            .unwrap();
+    assert!(cfg.braille_seek_bar);
+    assert!(cfg.player_buttons);
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    let parsed = config::Config::parse(&saved).unwrap();
+    assert!(parsed.braille_seek_bar);
+    assert!(parsed.player_buttons);
+}
