@@ -37,16 +37,16 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Constraint::Length(hints.len() as u16),
     ])
     .split(area);
-    if top > 0 {
-        draw_top(frame, app, rows[0]);
-    }
-
     let at_home = app.music.page.target == Target::Home;
     let searching = app.content == Focus::Search || app.focus == Focus::Search || app.editing;
     let covered = app.menu.is_some() || app.details.is_some();
     // The queue fills the table until something else does, and only then needs
     // a column beside it.
     let side = area.width >= WIDE && (!at_home || searching || covered);
+    if top > 0 {
+        let queue = !covered && (app.showing_queue() || (at_home && !searching));
+        draw_top(frame, app, rows[0], queue);
+    }
     let columns = Layout::horizontal([
         Constraint::Length((area.width / 5).clamp(18, 28)),
         Constraint::Min(20),
@@ -60,23 +60,24 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     draw_sidebar(frame, app, columns[0]);
 
     if covered {
-        let inner = pane(frame, columns[1], app.palette, "", true);
+        let inner = pane(frame, columns[1], app.palette, BACK, true);
         if app.menu.is_some() {
             crate::controls::draw(frame, app, inner);
         } else {
             crate::details::draw(frame, app, inner);
         }
+        back(app, columns[1], Spot::Back);
     } else if app.showing_queue() && !side {
-        draw_queue(frame, app, columns[1]);
+        draw_queue(frame, app, columns[1], !at_home);
     } else if searching {
         draw_search(frame, app, columns[1]);
     } else if at_home {
-        draw_queue(frame, app, columns[1]);
+        draw_queue(frame, app, columns[1], false);
     } else {
         draw_music(frame, app, columns[1]);
     }
     if side {
-        draw_queue(frame, app, columns[2]);
+        draw_queue(frame, app, columns[2], false);
     }
     draw_playbar(frame, app, rows[2]);
     frame.render_widget(
@@ -114,20 +115,41 @@ pub(crate) fn pane(
     inner
 }
 
-fn draw_top(frame: &mut Frame, app: &App, area: Rect) {
+/// Starts the title of a pane that there is a way back from.
+const BACK: &str = "‹ Back";
+
+/// Make that part of the title clickable, with the spaces around it.
+fn back(app: &App, area: Rect, spot: Spot) {
+    let label = Rect {
+        x: area.x + 1,
+        width: ui::columns(BACK) as u16 + 2,
+        height: 1,
+        ..area
+    };
+    app.mouse.add(label.intersection(area), spot);
+}
+
+fn draw_top(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
     let palette = app.palette;
+    // A wide window has the queue on screen anyway, and a very narrow one needs
+    // the room for the search.
+    let button = (60..WIDE).contains(&area.width);
     let parts = Layout::horizontal([
         Constraint::Min(20),
+        Constraint::Length(if button { 9 } else { 0 }),
         Constraint::Length(10),
         Constraint::Length(12),
     ])
     .split(area);
     for (area, code) in [
         (parts[0], KeyCode::Char('/')),
-        (parts[1], KeyCode::Char('?')),
-        (parts[2], KeyCode::F(2)),
+        (parts[2], KeyCode::Char('?')),
+        (parts[3], KeyCode::F(2)),
     ] {
         app.mouse.add(area, Spot::Key(code));
+    }
+    if button {
+        app.mouse.add(parts[1], Spot::Queue);
     }
     let search = pane(frame, parts[0], palette, "Search", app.editing);
     let dim = Style::default().fg(palette.secondary);
@@ -139,8 +161,13 @@ fn draw_top(frame: &mut Frame, app: &App, area: Rect) {
         Line::styled(app.query.as_str(), dim)
     };
     frame.render_widget(Paragraph::new(line), search);
-    for (area, title, key) in [(parts[1], "Help", "Type ?"), (parts[2], "Settings", "F2")] {
-        let inner = pane(frame, area, palette, title, false);
+    let boxes = [
+        (parts[1], "Queue", "F4", queue),
+        (parts[2], "Help", "Type ?", false),
+        (parts[3], "Settings", "F2", false),
+    ];
+    for (area, title, key, on) in boxes.into_iter().skip(usize::from(!button)) {
+        let inner = pane(frame, area, palette, title, on);
         frame.render_widget(Paragraph::new(key).style(dim), inner);
     }
 }
@@ -328,11 +355,15 @@ fn credited(track: &TrackView, width: usize, palette: Palette) -> Line<'static> 
     ])
 }
 
-fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
     let palette = app.palette;
     let focused = app.focus == Focus::Queue;
     app.mouse.add(area, Spot::Pane(Pane::Queue));
-    let title = format!("Queue · {}", app.queue.len());
+    let mut title = format!("Queue · {}", app.queue.len());
+    if covers {
+        title = format!("{BACK} · {title}");
+        back(app, area, Spot::Browser);
+    }
     let area = pane(frame, area, palette, &title, focused);
     if app.queue.is_empty() {
         let text = "Nothing queued. Open something from the library, or press / to search.";
@@ -418,10 +449,11 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Search && !app.editing;
     app.mouse.add(area, Spot::Pane(Pane::Search));
+    back(app, area, Spot::Browser);
     let mut title = match app.search {
         // How many there are is not known yet.
-        Search::Waiting(_) | Search::Failed(_) => "Results".into(),
-        _ => format!("Results · {}", app.results.len()),
+        Search::Waiting(_) | Search::Failed(_) => format!("{BACK} · Results"),
+        _ => format!("{BACK} · Results · {}", app.results.len()),
     };
     if !app.search_selection.is_empty() {
         title.push_str(&format!(" · {} selected", app.search_selection.len()));
@@ -494,7 +526,9 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
     let browser = &app.music;
     let focused = app.focus == Focus::Music;
     app.mouse.add(area, Spot::Pane(Pane::Music));
-    let mut area = pane(frame, area, palette, &listing(app), focused);
+    back(app, area, Spot::Back);
+    let title = format!("{BACK} · {}", listing(app));
+    let mut area = pane(frame, area, palette, &title, focused);
     if browser.filtering {
         let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(area);
         frame.render_widget(
@@ -588,6 +622,44 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
         focused,
     }
     .draw(frame, app, area);
+}
+
+/// The buttons of the player that fit in `width`: what each says, the key it
+/// stands for and whether what it switches is on. Without the mouse they would
+/// do nothing, so there are none.
+fn buttons(app: &App, width: u16) -> Vec<(&'static str, KeyCode, bool)> {
+    if !app.mouse.enabled {
+        return Vec::new();
+    }
+    let queue = &app.queue_details;
+    let repeats = matches!(queue["repeat_mode"].as_str(), Some("all" | "one"));
+    let liked = queue["current_item"]["media_item"]["favorite"] == true;
+    let mut buttons = vec![
+        ("[Prev]", KeyCode::Char('<'), false),
+        ("[Play/Pause]", KeyCode::Char(' '), false),
+        ("[Next]", KeyCode::Char('>'), false),
+        (
+            "[Shuffle]",
+            KeyCode::Char('z'),
+            queue["shuffle_enabled"] == true,
+        ),
+        ("[Repeat]", KeyCode::Char('l'), repeats),
+        ("[Like]", KeyCode::Char('F'), liked),
+        ("[Vol-]", KeyCode::Char('-'), false),
+        ("[Vol+]", KeyCode::Char('+'), false),
+    ];
+    let fits = |buttons: &[(&str, KeyCode, bool)]| {
+        let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
+        wide <= width as usize + 1
+    };
+    if !fits(&buttons) {
+        // The title of the player has these two, and the menu the third.
+        buttons.drain(3..6);
+    }
+    if !fits(&buttons) {
+        buttons.clear();
+    }
+    buttons
 }
 
 fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -705,6 +777,44 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     {
         byline.push(Span::styled(format!(" · {chapter}"), dim));
     }
+    let status = ui::status_line(app);
+    let status_style = ui::status_style(app);
+    let mut below = Line::styled(status.clone(), status_style);
+    let buttons = buttons(app, text.width);
+    let wide: usize = buttons.iter().map(|(label, ..)| label.len() + 1).sum();
+    if wide > 0 {
+        let start = (text.width as usize - (wide - 1)) / 2;
+        let mut x = text.x + start as u16;
+        let mut row = vec![Span::raw(" ".repeat(start))];
+        if ui::columns(&status) + 2 <= start {
+            let gap = start - ui::columns(&status);
+            row = vec![
+                Span::styled(status, status_style),
+                Span::raw(" ".repeat(gap)),
+            ];
+        } else {
+            // A long message, such as an error, is shown whole above them.
+            byline = vec![Span::styled(status, status_style)];
+        }
+        for (label, code, on) in buttons {
+            let button = Rect {
+                x,
+                y: text.y + 2,
+                width: label.len() as u16,
+                height: 1,
+            };
+            app.mouse.add(button.intersection(area), Spot::Key(code));
+            x += button.width + 1;
+            let colour = if on {
+                palette.accent
+            } else {
+                palette.foreground
+            };
+            row.push(Span::styled(label, Style::default().fg(colour)));
+            row.push(Span::raw(" "));
+        }
+        below = Line::from(row);
+    }
     frame.render_widget(
         Paragraph::new(vec![
             Line::styled(
@@ -714,7 +824,7 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ),
             Line::from(byline),
-            Line::styled(ui::status_line(app), ui::status_style(app)),
+            below,
         ]),
         text,
     );
@@ -738,11 +848,17 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         Spot::Progress,
     );
     let filled = (ui::progress(app) * bar as f64).round() as usize;
+    // Blocks are what one asks for with a font that has no braille.
+    let (played, rest) = if app.spectrum_style == crate::config::Spectrum::Blocks {
+        ("━", "─")
+    } else {
+        ("⣿", "⣉")
+    };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::raw(time),
-            Span::styled("━".repeat(filled), Style::default().fg(palette.accent)),
-            Span::styled("─".repeat(bar - filled), dim),
+            Span::styled(played.repeat(filled), Style::default().fg(palette.accent)),
+            Span::styled(rest.repeat(bar - filled), dim),
         ])),
         rows[1],
     );

@@ -168,7 +168,7 @@ fn the_player_seeks_pauses_and_changes_volume() {
         // The middle of the bar is the middle of the track.
         let (row, start, width) = if layout == Layout::Panes {
             let row = rows.iter().position(|row| row.contains("(-")).unwrap();
-            let bar = |c: &char| matches!(c, '━' | '─');
+            let bar = |c: &char| matches!(c, '⣿' | '⣉');
             let start = rows[row].chars().position(|c| bar(&c)).unwrap();
             (row, start, rows[row].chars().filter(bar).count())
         } else {
@@ -639,4 +639,95 @@ fn q_asks_first_where_that_is_configured() {
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert!(app.key(ctrl_c) == Action::Quit);
     }
+}
+
+#[test]
+fn back_leaves_one_level_at_a_time() {
+    let mut app = app(Layout::Panes);
+    send(&mut app, "Recently added", CLICK);
+    let _ = app.music.navigate(Target::InProgress, "Deeper".into());
+    app.focus = Focus::Players;
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.music.page.target == Target::RecentlyAdded);
+    assert!(app.focus == Focus::Music);
+
+    // The queue and the results only cover the page.
+    app.focus = Focus::Queue;
+    send(&mut app, "‹ Back", CLICK);
+    app.focus = Focus::Search;
+    app.content = Focus::Search;
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.focus == Focus::Music && app.content == Focus::Music);
+    assert!(app.music.page.target == Target::RecentlyAdded);
+
+    // So does a menu, and a prompt leads back to its menu.
+    app.menu = Some(ma_tui::controls::Menu::new(&app));
+    send(&mut app, "Set volume (0", CLICK);
+    assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_some()));
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_none()));
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.menu.is_none());
+    assert!(app.music.page.target == Target::RecentlyAdded);
+
+    send(&mut app, "‹ Back", CLICK);
+    assert!(app.music.page.target == Target::Home);
+    assert!(!screen(&mut app).concat().contains("‹ Back"));
+}
+
+#[test]
+fn the_queue_box_shows_the_queue_and_returns() {
+    let mut app = app(Layout::Panes);
+    send(&mut app, "Recently added", CLICK);
+    for content in [Focus::Music, Focus::Search] {
+        app.focus = content;
+        app.content = content;
+        assert!(!screen(&mut app).concat().contains("Queued 03"));
+        send(&mut app, " Queue ", CLICK);
+        assert!(screen(&mut app).concat().contains("Queued 03"));
+        send(&mut app, " Queue ", CLICK);
+        assert!(app.focus == content && app.content == content);
+        assert!(app.music.page.target == Target::RecentlyAdded);
+    }
+}
+
+#[test]
+fn the_player_has_buttons_that_leave_room_for_a_message() {
+    let mut app = app(Layout::Panes);
+    app.mouse.enabled = true;
+    app.status = "Connected".into();
+    app.artist = "Some artist".into();
+    app.queue_details = json!({"current_item": {"media_item": {
+        "uri": "library://track/5", "item_id": "5", "provider": "library",
+        "media_type": "track", "name": "Now this", "favorite": false
+    }}});
+    let mut click = |label: &str| send(&mut app, label, CLICK).unwrap();
+    assert!(click("[Prev]") == Action::Previous);
+    assert!(click("[Play/Pause]") == Action::Toggle);
+    assert!(click("[Next]") == Action::Next);
+    for (label, command) in [("[Shuffle]", "shuffle"), ("[Repeat]", "repeat")] {
+        assert!(matches!(click(label),
+            Action::Command(Command::Queue { name, .. }) if name == command));
+    }
+    assert!(matches!(
+        click("[Like]"),
+        Action::Favorite { favorite: true, .. }
+    ));
+    for (label, command) in [("[Vol-]", "volume_down"), ("[Vol+]", "volume_up")] {
+        assert!(matches!(click(label),
+            Action::Command(Command::Player { name, .. }) if name == command));
+    }
+    let text = screen(&mut app).concat();
+    assert!(text.contains("Connected") && text.contains("Some artist"));
+
+    // A long message is shown whole, and the buttons stay where they are.
+    let place = |rows: Vec<String>| rows.iter().position(|row| row.contains("[Prev]"));
+    let before = place(screen(&mut app));
+    app.status = "Command failed (not retried): the server took too long to answer".into();
+    let rows = screen(&mut app);
+    assert!(rows.concat().contains(&app.status));
+    assert_eq!(place(rows), before);
+
+    app.mouse.enabled = false;
+    assert!(!screen(&mut app).concat().contains("[Prev]"));
 }

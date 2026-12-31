@@ -155,7 +155,9 @@ It is off by default because selecting text then needs Shift held. A click selec
 a row and a click on the selected row does what Enter does, except that a track or
 anything else that plays needs a double-click; in the `panes` sidebar one click is
 enough. The wheel moves through the list under the pointer, and changes the volume
-over the player. Click the progress bar to seek, the play state to pause or resume,
+over the player. In the `panes` layout, **‹ Back** in a pane's title leaves it, the
+**Queue** box shows the queue and hides it again, and the player has transport
+buttons too. Click the progress bar to seek, the play state to pause or resume,
 and right-click an item for its menu (in the queue or on the player too).
 
 `track_action` sets what Enter and a double-click do with a track, station or
@@ -281,7 +283,8 @@ delayed more than three seconds are dropped.
 
 The spectrum is part of the player whenever local audio is on and the terminal is
 tall enough. It is drawn in braille; set `spectrum = "blocks"` for a font without
-braille coverage. `"off"` hides it. The bars analyze the audio MA-TUI itself is playing, aligned to
+braille coverage. `"off"` hides it. The seek bar of the `panes` layout is braille
+too, except with `"blocks"`. The bars analyze the audio MA-TUI itself is playing, aligned to
 when each sample is scheduled to be emitted — device buffering and acoustic
 latency are not measured. A remote speaker's audio never passes through this
 computer, so the strip names the playing speaker instead of inventing a display.
