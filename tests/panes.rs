@@ -230,3 +230,133 @@ fn panes_shows_meaningful_folder_details_but_hides_generic_placeholder() {
         "folder count should be visible in panes: {appears_row}"
     );
 }
+
+#[test]
+fn tab_reaches_the_library_and_leaves_the_open_page_alone() {
+    let mut app = app();
+    let around = |app: &mut App, code| -> Vec<&'static str> {
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            press(app, code);
+            seen.push(match app.focus {
+                Focus::Players => "players",
+                Focus::Music => "music",
+                Focus::Queue => "queue",
+                Focus::Search => "search",
+                Focus::Library => "library",
+            });
+        }
+        seen
+    };
+    // With nothing open the browser is the library.
+    let home = [
+        "queue", "players", "music", "queue", "players", "music", "queue", "players",
+    ];
+    assert_eq!(around(&mut app, KeyCode::Tab), home);
+    app.focus = Focus::Music;
+
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    let generation = app.music.generation;
+    app.music
+        .apply(generation, Ok(((0..5).map(track).collect(), None)));
+    app.music.page.cursor = 3;
+    let open = [
+        "queue", "library", "players", "music", "queue", "library", "players", "music",
+    ];
+    assert_eq!(around(&mut app, KeyCode::Tab), open);
+    let back = [
+        "players", "library", "queue", "music", "players", "library", "queue", "music",
+    ];
+    assert_eq!(around(&mut app, KeyCode::BackTab), back);
+
+    // Moving in the library changes nothing until something is opened.
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::BackTab);
+    assert!(app.focus == Focus::Library);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.music.library_mut().unwrap().cursor, 2);
+    assert!(app.music.page.target == Target::RecentlyAdded && app.music.page.cursor == 3);
+    row(&screen(&mut app, 120, 30), "Song 4");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.focus == Focus::Music && app.music.page.target == Target::RecentlyAdded);
+    app.focus = Focus::Library;
+    let opened = press(&mut app, KeyCode::Enter);
+    assert!(matches!(opened, Action::Browse { .. }) && app.focus == Focus::Music);
+    assert_eq!(app.music.history.len(), 1);
+
+    // From search results over the bare library, too, and they stay.
+    app.music.home();
+    app.results = vec![TrackView {
+        title: "Found".into(),
+        ..Default::default()
+    }];
+    (app.focus, app.content) = (Focus::Search, Focus::Search);
+    press(&mut app, KeyCode::Tab);
+    assert!(app.focus == Focus::Library);
+    row(&screen(&mut app, 120, 30), "Found");
+    let found = [
+        "players", "queue", "search", "library", "players", "queue", "search", "library",
+    ];
+    assert_eq!(around(&mut app, KeyCode::Tab), found);
+}
+
+#[test]
+fn the_player_before_stays_until_the_new_queue_is_there() {
+    use ma_tui::{api::Queue, controller::Update, presentation::apply};
+    use std::time::{Duration, Instant};
+    for layout in [Layout::Panes, Layout::Classic] {
+        let start = || {
+            let mut app = app();
+            app.layout = layout;
+            app.queue_id = "office-queue".into();
+            app.queue_details = json!({"shuffle_enabled": true, "repeat_mode": "all",
+                "current_item": {"name": "Queued 2", "media_item": {"name": "Queued 2"}}});
+            app.players.push(PlayerView {
+                id: "kitchen".into(),
+                name: "Kitchen".into(),
+                available: true,
+                ..Default::default()
+            });
+            app.focus = Focus::Players;
+            app.player_cursor = 1;
+            let action = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert_eq!(action, Action::Select("kitchen".into()));
+            app
+        };
+        let mut app = start();
+        let text = screen(&mut app, 140, 40).join("\n");
+        assert!(text.contains("Queued 2"), "{text}");
+        assert!(!text.contains("Loading queue"), "{text}");
+        if layout == Layout::Panes {
+            assert!(
+                text.contains("Office | Shuffle: On | Repeat: All"),
+                "{text}"
+            );
+        }
+        // Nothing but the drawing may use it: the keys are for the new player.
+        assert_eq!(app.selected_id.as_deref(), Some("kitchen"));
+        assert!(app.queue.is_empty() && app.queue_id.is_empty());
+
+        // An answer about the player before is not what it waits for.
+        apply(&mut app, Update::Queue("office".into(), Err("gone".into())));
+        assert!(app.leaving.is_some());
+        let queue = Queue {
+            id: "kitchen-queue".into(),
+            current_title: "Another song".into(),
+            ..Default::default()
+        };
+        apply(&mut app, Update::Queue("kitchen".into(), Ok(queue)));
+        let text = screen(&mut app, 140, 40).join("\n");
+        assert!(text.contains("Another song"), "{text}");
+        assert!(!text.contains("Queued 2"), "{text}");
+
+        // It does not pass for the new one when that takes long.
+        let mut app = start();
+        assert!(!app.expire_leaving(Instant::now()));
+        assert!(app.expire_leaving(Instant::now() + Duration::from_secs(1)));
+        let text = screen(&mut app, 140, 40).join("\n");
+        assert!(text.contains("Loading queue"), "{text}");
+        assert!(!text.contains("Queued 2"), "{text}");
+    }
+}
