@@ -210,3 +210,13 @@ fn custom_layout_round_trips_and_validates() {
         "player_id = 'test'\nlayout = 'custom'\n[custom_layout]\ntype = 'pane'\npane = 'queue'\n";
     assert!(config::Config::parse(invalid).is_err());
 }
+
+#[test]
+fn modal_popups_defaults_on_and_round_trips() {
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(defaults.modal_popups);
+    let off = config::Config::parse("player_id = 'test'\nmodal_popups = false").unwrap();
+    assert!(!off.modal_popups);
+    let saved = toml::to_string_pretty(&off).unwrap();
+    assert!(!config::Config::parse(&saved).unwrap().modal_popups);
+}

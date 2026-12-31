@@ -813,7 +813,7 @@ fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filter
     assert!(app.menu.is_some());
     assert!(send(&mut app, "Set volume (0", CLICK).is_some());
     assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_some()));
-    send(&mut app, "‹ Back", CLICK);
+    send(&mut app, "‹ Back · SET VOLUME", CLICK);
     assert!(app.menu.as_ref().is_some_and(|menu| menu.prompt.is_none()));
     send(&mut app, "‹ Back", CLICK);
     assert!(app.menu.is_none());

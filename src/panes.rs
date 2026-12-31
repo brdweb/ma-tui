@@ -41,7 +41,12 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     .split(area);
     let at_home = app.music.page.target == Target::Home;
     let searching = app.content == Focus::Search || app.focus == Focus::Search || app.editing;
-    let covered = app.menu.is_some() || app.details.is_some();
+    let modal = app.modal_popups
+        && app
+            .menu
+            .as_ref()
+            .is_some_and(crate::controls::Menu::is_modal);
+    let covered = (app.menu.is_some() && !modal) || app.details.is_some();
     // The queue fills the table until something else does, and only then needs
     // a column beside it.
     let side = area.width >= WIDE && (!at_home || searching || covered);
@@ -86,6 +91,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Paragraph::new(hints.join("\n")).style(Style::default().fg(app.palette.secondary)),
         rows[3],
     );
+    if modal {
+        crate::controls::draw_modal(frame, app, area);
+    }
 }
 
 /// A bordered pane, returning the area inside it. The focused one has the
@@ -151,7 +159,7 @@ pub(crate) fn framed_pane(
 }
 
 /// Starts the title of a pane that there is a way back from.
-const BACK: &str = "‹ Back";
+pub(crate) const BACK: &str = "‹ Back";
 
 /// Make that part of the title clickable, with the spaces around it.
 pub(crate) fn back(app: &App, area: Rect, spot: Spot) {

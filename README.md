@@ -156,7 +156,11 @@ player at the bottom. The table shows the queue until something is opened, and a
 wide window keeps the queue beside it. Pressing **b** in the table returns to the
 library. Search results have a panel for each kind; where they do not all fit,
 one is shown at a time and **Tab** leads to the next. The default is
-`layout = "classic"`; **Layout** in F2 settings changes it.
+`layout = "classic"`; **Layout** in F2 settings changes it. Confirmations and
+text prompts (such as quit confirmation, delete confirmation, or naming a
+playlist) open as centered modal pop-ups by default; set `modal_popups = false`
+(or toggle **Modal popups** in F2 settings) to show them inside the browser pane
+instead.
 
 `mouse = true`, or **Mouse** in F2 settings, turns on the mouse in both layouts.
 It is off by default because selecting text then needs Shift held. A click selects

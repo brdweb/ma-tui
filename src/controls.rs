@@ -227,6 +227,17 @@ impl Menu {
         }
     }
 
+    /// Whether this menu is a short confirmation or text prompt suitable for a
+    /// centered modal dialog rather than a full browser-pane menu.
+    pub fn is_modal(&self) -> bool {
+        self.prompt.is_some()
+            || (!self.entries.is_empty()
+                && self
+                    .entries
+                    .iter()
+                    .all(|entry| matches!(entry.section, "Are you sure?" | QUIT)))
+    }
+
     /// Entry indices matching the filter, case-insensitively.
     pub fn visible(&self) -> Vec<usize> {
         if self.filter.trim().is_empty() {
@@ -980,7 +991,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Menu));
     let menu = app.menu.as_ref().unwrap();
     let palette = app.palette;
-    let back = (app.layout == crate::config::Layout::Classic).then_some(Spot::Back);
+    let back = (app.layout != crate::config::Layout::Panes).then_some(Spot::Back);
     if let Some(prompt) = &menu.prompt {
         let area = crate::ui::heading_back(
             frame,
@@ -1075,4 +1086,41 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             app.mouse.add(line, Spot::Row(Pane::Menu, *position));
         }
     }
+}
+
+/// Draw a confirmation or text prompt as a centered modal dialog over the
+/// underlying screen.
+pub fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
+    use crate::mouse::Spot;
+    use ratatui::widgets::{Block, BorderType, Clear};
+    let width = 58.min(area.width.saturating_sub(4)).max(36.min(area.width));
+    let height = 10
+        .min(area.height.saturating_sub(4))
+        .max(6.min(area.height));
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, popup);
+    let palette = app.palette;
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(palette.accent))
+        .style(Style::default().bg(palette.background));
+    if app.layout == crate::config::Layout::Panes {
+        block = block.title(ratatui::text::Span::styled(
+            format!(" {} ", crate::panes::BACK),
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(ratatui::style::Modifier::BOLD),
+        ));
+    }
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    if app.layout == crate::config::Layout::Panes {
+        crate::panes::back(app, popup, Spot::Back);
+    }
+    draw(frame, app, inner);
 }

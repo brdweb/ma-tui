@@ -1334,6 +1334,8 @@ pub struct App {
     pub key_hints: bool,
     /// Ask before `q` quits, from configuration.
     pub confirm_quit: bool,
+    /// Show confirmations and text prompts as centered modal pop-ups.
+    pub modal_popups: bool,
     /// Set while drawing when the spectrum is on screen. It is driven by the
     /// audio rather than by state changes, so it needs frames of its own; the
     /// rest of the interface still costs nothing when nothing has changed.
@@ -1414,6 +1416,7 @@ impl Default for App {
             mouse: crate::mouse::Mouse::default(),
             key_hints: true,
             confirm_quit: false,
+            modal_popups: true,
             scrolling: false,
             animating: false,
         }
@@ -1554,6 +1557,11 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         }
         _ => None,
     });
+    let modal = app.modal_popups
+        && app
+            .menu
+            .as_ref()
+            .is_some_and(crate::controls::Menu::is_modal);
     for (kind, rect) in placements {
         match kind {
             crate::layout::PaneKind::PlayerBig => {
@@ -1564,7 +1572,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             crate::layout::PaneKind::Queue => draw_queue(frame, app, rect),
             crate::layout::PaneKind::Library => crate::panes::draw_library(frame, app, rect),
             crate::layout::PaneKind::Browser => {
-                if app.menu.is_some() {
+                if app.menu.is_some() && !modal {
                     let inner = crate::panes::framed_pane(frame, rect, palette, "", true);
                     crate::controls::draw(frame, app, inner);
                 } else if app.details.is_some() {
@@ -1677,6 +1685,9 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             app.mouse.add(rect, Spot::Key(code));
             x += rect.width;
         }
+    }
+    if modal {
+        crate::controls::draw_modal(frame, app, area);
     }
 }
 

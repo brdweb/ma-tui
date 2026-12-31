@@ -43,8 +43,9 @@ pub const PLAYER_BUTTONS: usize = 19;
 pub const HINTS: usize = 20;
 pub const MOUSE: usize = 21;
 pub const CONFIRM: usize = 22;
+pub const MODAL_POPUPS: usize = 23;
 /// The first of the library's entries, which are a field each.
-pub const LIBRARY: usize = 23;
+pub const LIBRARY: usize = 24;
 /// Custom colors stored in `~/.config/ma-tui/colors.toml`.
 pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
 pub const COLOR_BACKGROUND: usize = COLORS;
@@ -89,6 +90,7 @@ const LABELS: [&str; SAVE] = [
     "Key hints",
     "Mouse",
     "Ask before quitting",
+    "Modal popups",
     "Continue listening",
     "Unplayed podcasts",
     "Recently added",
@@ -316,6 +318,7 @@ impl Settings {
             HINTS => config.key_hints = !config.key_hints,
             MOUSE => config.mouse = !config.mouse,
             CONFIRM => config.confirm_quit = !config.confirm_quit,
+            MODAL_POPUPS => config.modal_popups = !config.modal_popups,
             LIBRARY..COLORS => {
                 let entry = LibraryEntry::ALL[self.field - LIBRARY];
                 let hidden = &mut config.library_hidden;
@@ -479,6 +482,7 @@ impl Settings {
             HINTS => on_off(config.key_hints),
             MOUSE => on_off(config.mouse),
             CONFIRM => on_off(config.confirm_quit),
+            MODAL_POPUPS => on_off(config.modal_popups),
             LIBRARY..COLORS => {
                 let entry = &LibraryEntry::ALL[field - LIBRARY];
                 on_off(!config.library_hidden.contains(entry))
@@ -520,6 +524,7 @@ impl Settings {
             HINTS => "Name the keys at the bottom of the screen.",
             MOUSE => "Click and scroll in MA-TUI. Selecting text then needs Shift.",
             CONFIRM => "Ask when q is pressed. Ctrl-C always quits at once.",
+            MODAL_POPUPS => "Show confirmations and text prompts as centered pop-up dialogs instead of inside the browser pane.",
             LIBRARY..COLORS => "Whether the library lists this. Nothing is removed from Music Assistant.",
             COLOR_BACKGROUND => "Background override: #RRGGBB, default (transparent), or blank to inherit.",
             COLOR_FOREGROUND => "Main text override: #RRGGBB, default (terminal text), or blank to inherit.",
@@ -1150,6 +1155,7 @@ pub fn show(app: &mut App, config: &Config) {
     app.player_buttons = config.player_buttons;
     app.key_hints = config.key_hints;
     app.confirm_quit = config.confirm_quit;
+    app.modal_popups = config.modal_popups;
     if app.layout != config.layout {
         app.narrowing = false;
     }
@@ -1227,6 +1233,7 @@ mod tests {
         assert_eq!(change(|c| c.volume = 100), (true, true));
         assert_eq!(change(|c| c.remember_volume = true), (true, true));
         assert_eq!(change(|c| c.confirm_quit = true), (true, true));
+        assert_eq!(change(|c| c.modal_popups = false), (true, true));
         assert_eq!(
             change(|c| c.library_hidden = vec![LibraryEntry::Audiobooks]),
             (true, true)

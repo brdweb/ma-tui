@@ -1733,3 +1733,52 @@ fn classic_filters_music_queue_and_search_locally_and_resets_home_on_b() {
         render_rows(&mut app, width, height);
     }
 }
+
+#[test]
+fn modal_popups_render_centered_by_default_and_inline_when_disabled() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let key = |app: &mut ui::App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    for layout in [
+        ma_tui::config::Layout::Classic,
+        ma_tui::config::Layout::Panes,
+    ] {
+        let mut app = ui::App {
+            layout,
+            confirm_quit: true,
+            modal_popups: true,
+            ..Default::default()
+        };
+        assert_eq!(key(&mut app, KeyCode::Char('q')), ui::Action::None);
+        assert!(app
+            .menu
+            .as_ref()
+            .is_some_and(ma_tui::controls::Menu::is_modal));
+
+        let rows = render_rows(&mut app, 110, 30);
+        let text = rows.concat();
+        assert!(text.contains("QUIT") && text.contains("Quit (y)"));
+        // The centered modal sits over the middle rows, leaving the underlying
+        // screen visible above and below it.
+        let quit_row = rows
+            .iter()
+            .position(|row| row.contains("Quit (y)"))
+            .unwrap();
+        assert!(
+            (8..22).contains(&quit_row),
+            "expected centered modal row, got {quit_row} in {layout:?}"
+        );
+
+        // Turning modal_popups off renders the same confirmation inline.
+        app.modal_popups = false;
+        let inline_text = render_rows(&mut app, 110, 30).concat();
+        assert!(inline_text.contains("QUIT") && inline_text.contains("Quit (y)"));
+
+        // Full controls menu (?) is not treated as a modal pop-up.
+        key(&mut app, KeyCode::Esc);
+        key(&mut app, KeyCode::Char('?'));
+        assert!(
+            app.menu.as_ref().is_some_and(|menu| !menu.is_modal()),
+            "full controls menu should stay inline in {layout:?}"
+        );
+    }
+}

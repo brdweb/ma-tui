@@ -345,6 +345,7 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Key hints",
             "Mouse",
             "Ask before quitting",
+            "Modal popups",
             "Continue listening",
             "Unplayed podcasts",
             "Recently added",
