@@ -1443,6 +1443,73 @@ fn classic_shows_quality_dsp_and_remaining_time() {
 }
 
 #[test]
+fn classic_shows_music_source_as_configured() {
+    use ma_tui::{
+        config::Source,
+        music::{Media, Target},
+    };
+    let item = Media::parse(
+        &serde_json::json!({
+            "name": "Carrier Wave",
+            "item_id": "1",
+            "provider": "library",
+            "uri": "library://track/1",
+            "artists": [{"name": "Northern Static"}],
+            "provider_mappings": [
+                {"provider_domain": "plex", "provider_instance": "plex--x"},
+                {"provider_domain": "spotify", "provider_instance": "spotify--x"}
+            ]
+        }),
+        "track",
+    );
+    let mut app = ui::App {
+        connected: true,
+        focus: ui::Focus::Music,
+        content: ui::Focus::Music,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Desk".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(40),
+            ..Default::default()
+        }],
+        title: "Carrier Wave".into(),
+        artist: "Northern Static".into(),
+        queue: vec![ui::TrackView {
+            id: "q1".into(),
+            title: "Carrier Wave".into(),
+            artist: "Northern Static".into(),
+            media: Some(item.clone()),
+            ..Default::default()
+        }],
+        queue_details: serde_json::json!({"current_item": {"streamdetails": {
+            "provider": "qobuz--x",
+            "audio_format": {"content_type": "flac", "sample_rate": 96000, "bit_depth": 24, "channels": 2}
+        }}}),
+        ..Default::default()
+    };
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    let generation = app.music.generation;
+    app.music.apply(generation, Ok((vec![item], None)));
+
+    assert_eq!(app.source, Source::Column);
+    let column = render_rows(&mut app, 110, 30).join("\n");
+    assert!(column.contains("Qobuz · FLAC 96 kHz 24-bit"), "{column}");
+    assert!(column.contains("Plex +1"), "{column}");
+
+    app.source = Source::Code;
+    let code = render_rows(&mut app, 110, 30).join("\n");
+    assert!(code.contains("PX+ Carrier Wave"), "{code}");
+    assert!(code.contains("Qobuz · FLAC 96 kHz 24-bit"), "{code}");
+
+    app.source = Source::Off;
+    let off = render_rows(&mut app, 110, 30).join("\n");
+    assert!(!off.contains("PX+") && !off.contains("Plex") && !off.contains("Qobuz"));
+}
+
+#[test]
 fn classic_leaves_a_gap_between_spectrum_and_seek_bar() {
     let mut app = ui::App {
         spectrum: Some(ma_tui::visualizer::Analyzer::new()),

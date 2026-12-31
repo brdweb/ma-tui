@@ -6,6 +6,7 @@
 use crate::{
     mouse::{Pane, Spot},
     music::{Media, Target, PAGE_SIZE},
+    source,
     theme::Palette,
     ui::{self, App, Focus, Search, TrackView},
 };
@@ -442,6 +443,64 @@ fn filter_label(frame: &mut Frame, app: &App, area: Rect, pane: Pane, focused: b
     app.mouse.add(place, Spot::Filter(pane));
 }
 
+/// How a list says where its items come from.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    Code,
+    Name,
+    Nothing,
+}
+
+/// How to show the sources in a list, given whether names have room there.
+/// Nothing is shown, and no room taken, where no item says where it is from.
+fn shown<'a>(app: &App, roomy: bool, mut items: impl Iterator<Item = &'a Media>) -> Shown {
+    use crate::config::Source;
+    if app.source == Source::Off || items.all(|item| item.sources.is_empty()) {
+        Shown::Nothing
+    } else if app.source == Source::Column && roomy {
+        Shown::Name
+    } else {
+        Shown::Code
+    }
+}
+
+/// The columns a code takes, and those a name does.
+const CODE: u16 = 3;
+const NAME: u16 = 13;
+
+fn code(sources: &[String], palette: Palette) -> Span<'static> {
+    let colour = source::colour(sources).unwrap_or(palette.secondary);
+    Span::styled(source::code(sources), Style::default().fg(colour))
+}
+
+fn source_name(sources: &[String], palette: Palette) -> Span<'static> {
+    let name = ui::fit_columns(&source::label(sources), NAME as usize);
+    Span::styled(name, Style::default().fg(palette.secondary))
+}
+
+/// Spell out the sources of the selected item in the bottom border of `area`.
+fn spell_out(frame: &mut Frame, app: &App, area: Rect, item: Option<&Media>) {
+    let Some(item) = item.filter(|item| !item.sources.is_empty()) else {
+        return;
+    };
+    if app.source == crate::config::Source::Off || area.height < 3 {
+        return;
+    }
+    let names = source::names(&item.sources);
+    let names = ui::fit_columns(&names, area.width.saturating_sub(6) as usize);
+    let text = format!(" {names} ");
+    let place = Rect {
+        x: area.x + 2,
+        y: area.bottom() - 1,
+        width: ui::columns(&text) as u16,
+        height: 1,
+    };
+    frame.render_widget(
+        Paragraph::new(text).style(Style::default().fg(app.palette.accent)),
+        place.intersection(area),
+    );
+}
+
 fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
     let palette = app.palette;
     let focused = app.focus == Focus::Queue;
@@ -471,10 +530,16 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
     // Beside the table there is no room for a column of artists, so they follow
     // the titles there.
     let roomy = area.width >= 60;
+    let media = app.queue.iter().filter_map(|track| track.media.as_ref());
+    let shown = shown(app, area.width >= 80, media);
     // As in a listing of tracks. Until there is room, albums follow the artists.
-    let albums = area.width >= 90 && app.queue.iter().any(|track| !queue_album(track).is_empty());
+    let albums = area.width >= if shown == Shown::Name { 100 } else { 90 }
+        && app.queue.iter().any(|track| !queue_album(track).is_empty());
     // What the number, the length and the space around them leave.
-    let room = area.width.saturating_sub(3 + 7 + 2 * 2) as usize;
+    let mut room = area.width.saturating_sub(3 + 7 + 2 * 2) as usize;
+    if shown == Shown::Code {
+        room = room.saturating_sub(CODE as usize + 2);
+    }
     let rows = among.iter().map(|&index| {
         let track = &app.queue[index];
         let current = !playing.is_empty() && track.id == playing;
@@ -483,14 +548,16 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
         } else {
             (index + 1).to_string()
         };
-        let mut cells = vec![
-            Cell::new(Line::raw(number).alignment(Alignment::Right)),
-            if roomy {
-                Cell::new(track.title.as_str())
-            } else {
-                Cell::new(credited(track, room, palette))
-            },
-        ];
+        let sources = track.media.as_ref().map_or(&[][..], |m| &m.sources);
+        let mut cells = vec![Cell::new(Line::raw(number).alignment(Alignment::Right))];
+        if shown == Shown::Code {
+            cells.push(Cell::new(code(sources, palette)));
+        }
+        cells.push(if roomy {
+            Cell::new(track.title.as_str())
+        } else {
+            Cell::new(credited(track, room, palette))
+        });
         if roomy {
             let album = queue_album(track);
             // Without an album there is nothing to take out of the byline.
@@ -502,6 +569,9 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
                 cells.push(Cell::new(album));
             }
         }
+        if shown == Shown::Name {
+            cells.push(Cell::new(source_name(sources, palette)));
+        }
         cells.push(Cell::new(length(track.duration)));
         let row = Row::new(cells);
         if current && !(focused && index == app.queue_cursor) {
@@ -512,6 +582,10 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
     });
     let mut header = vec!["  #", "Title"];
     let mut widths = vec![Constraint::Length(3), Constraint::Fill(3)];
+    if shown == Shown::Code {
+        header.insert(1, "");
+        widths.insert(1, Constraint::Length(CODE));
+    }
     if roomy {
         header.push("Artist");
         widths.push(Constraint::Fill(2));
@@ -519,6 +593,10 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
     if albums {
         header.push("Album");
         widths.push(Constraint::Fill(2));
+    }
+    if shown == Shown::Name {
+        header.push("Source");
+        widths.push(Constraint::Length(NAME));
     }
     header.push("Length");
     widths.push(Constraint::Length(7));
@@ -532,6 +610,10 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
         focused,
     }
     .draw(frame, app, area);
+    if focused {
+        let item = app.queue.get(app.queue_cursor);
+        spell_out(frame, app, outer, item.and_then(|item| item.media.as_ref()));
+    }
 }
 
 fn mark(selected: bool, favorite: bool) -> &'static str {
@@ -577,32 +659,54 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     if among.is_empty() {
         return notice(frame, area, palette, NO_MATCH);
     }
+    let media = app.results.iter().filter_map(|track| track.media.as_ref());
+    let shown = shown(app, area.width >= 80, media);
     let rows = among.iter().map(|&index| {
         let track: &TrackView = &app.results[index];
         let media = track.media.as_ref();
+        let sources = media.map_or(&[][..], |m| &m.sources);
         let selected = media.is_some_and(|media| app.search_selection.contains(&media.uri));
-        Row::new([
+        let mut cells = vec![
             Cell::new(mark(selected, media.is_some_and(|media| media.favorite))),
             Cell::new(track.title.as_str()),
             Cell::new(track.artist.as_str()),
             Cell::new(media.map_or(String::new(), |media| media.kind.replace('_', " "))),
-        ])
+        ];
+        if shown == Shown::Code {
+            cells.insert(0, Cell::new(code(sources, palette)));
+        } else if shown == Shown::Name {
+            cells.insert(cells.len() - 1, Cell::new(source_name(sources, palette)));
+        }
+        Row::new(cells)
     });
+    let mut header = vec!["", "Title", "Artist", "Type"];
+    let mut widths = vec![
+        Constraint::Length(2),
+        Constraint::Fill(3),
+        Constraint::Fill(2),
+        Constraint::Length(15),
+    ];
+    if shown == Shown::Code {
+        header.insert(0, "");
+        widths.insert(0, Constraint::Length(CODE));
+    } else if shown == Shown::Name {
+        header.insert(header.len() - 1, "Source");
+        widths.insert(widths.len() - 1, Constraint::Length(NAME));
+    }
     Rows {
         pane: Pane::Search,
-        header: vec!["", "Title", "Artist", "Type"],
-        widths: vec![
-            Constraint::Length(2),
-            Constraint::Fill(3),
-            Constraint::Fill(2),
-            Constraint::Length(15),
-        ],
+        header,
+        widths,
         rows: rows.collect(),
         among,
         cursor: app.search_cursor,
         focused,
     }
     .draw(frame, app, area);
+    if focused {
+        let item = app.results.get(app.search_cursor);
+        spell_out(frame, app, outer, item.and_then(|item| item.media.as_ref()));
+    }
 }
 
 /// What the browser's title says about the page beside its name.
@@ -681,9 +785,10 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
     let items = &browser.page.items;
     let tracks = items.iter().all(|item| item.kind == "track");
     let timed = items.iter().any(|item| item.duration > 0.0);
+    let shown = shown(app, area.width >= 80, items.iter());
     // Every track of an album page names the same album.
     let albums = tracks
-        && area.width >= 90
+        && area.width >= if shown == Shown::Name { 100 } else { 90 }
         && !matches!(browser.page.target, Target::Album { .. })
         && items.iter().any(|item| !item.album.is_empty());
     let first = match &browser.page.target {
@@ -706,8 +811,14 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
                 item.detail.as_str()
             }),
         ];
+        if shown == Shown::Code {
+            cells.insert(1, Cell::new(code(&item.sources, palette)));
+        }
         if albums {
             cells.push(Cell::new(item.album.as_str()));
+        }
+        if shown == Shown::Name {
+            cells.push(Cell::new(source_name(&item.sources, palette)));
         }
         if timed {
             cells.push(Cell::new(length(item.duration)));
@@ -735,9 +846,17 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
         Constraint::Fill(3),
         Constraint::Fill(2),
     ];
+    if shown == Shown::Code {
+        header.insert(1, "");
+        widths.insert(1, Constraint::Length(CODE));
+    }
     if albums {
         header.push("Album");
         widths.push(Constraint::Fill(2));
+    }
+    if shown == Shown::Name {
+        header.push("Source");
+        widths.push(Constraint::Length(NAME));
     }
     if timed {
         header.push("Length");
@@ -753,6 +872,9 @@ fn draw_music(frame: &mut Frame, app: &App, area: Rect) {
         focused,
     }
     .draw(frame, app, area);
+    if focused {
+        spell_out(frame, app, outer, items.get(browser.page.cursor));
+    }
 }
 
 fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -804,11 +926,20 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         title.push_str(&format!(" | {sleep}"));
     }
     let mut inner = pane(frame, area, palette, &title, false);
-    let quality = if app.audio_details {
+    let mut quality = if app.audio_details {
         crate::presentation::quality(&app.queue_details, app.selected_id.as_deref())
     } else {
         Vec::new()
     };
+    // Where it comes from goes before what it is.
+    if app.source != crate::config::Source::Off {
+        if let Some(playing) = source::playing(&app.queue_details) {
+            if let Some(first) = quality.first_mut() {
+                first.insert_str(0, " · ");
+            }
+            quality.insert(0, source::name(&playing));
+        }
+    }
     // In the border, where no long title or message takes its place. As much of
     // it as fits there.
     let quality = (1..=quality.len())

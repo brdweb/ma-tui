@@ -1,7 +1,8 @@
 use crate::{
     api::ApiClient,
     config::{
-        AlbumArt, Config, Layout as Arrangement, LibraryEntry, Spectrum, StreamFormat, TrackAction,
+        AlbumArt, Config, Layout as Arrangement, LibraryEntry, Source, Spectrum, StreamFormat,
+        TrackAction,
     },
     mouse::{Mouse, Spot},
     theme::{CustomColors, Palette},
@@ -36,13 +37,14 @@ pub const AUDIO_DETAILS: usize = 13;
 pub const ARRANGEMENT: usize = 14;
 pub const ART: usize = 15;
 pub const SPECTRUM: usize = 16;
-pub const BRAILLE_SEEK_BAR: usize = 17;
-pub const PLAYER_BUTTONS: usize = 18;
-pub const HINTS: usize = 19;
-pub const MOUSE: usize = 20;
-pub const CONFIRM: usize = 21;
+pub const SOURCE: usize = 17;
+pub const BRAILLE_SEEK_BAR: usize = 18;
+pub const PLAYER_BUTTONS: usize = 19;
+pub const HINTS: usize = 20;
+pub const MOUSE: usize = 21;
+pub const CONFIRM: usize = 22;
 /// The first of the library's entries, which are a field each.
-pub const LIBRARY: usize = 22;
+pub const LIBRARY: usize = 23;
 /// Custom colors stored in `~/.config/ma-tui/colors.toml`.
 pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
 pub const COLOR_BACKGROUND: usize = COLORS;
@@ -81,6 +83,7 @@ const LABELS: [&str; SAVE] = [
     "Layout",
     "Album art",
     "Spectrum",
+    "Music source",
     "Braille seek bar",
     "Player buttons",
     "Key hints",
@@ -289,6 +292,11 @@ impl Settings {
                 &[Spectrum::Braille, Spectrum::Blocks, Spectrum::Off],
                 forward,
             ),
+            SOURCE => cycle(
+                &mut config.source,
+                &[Source::Column, Source::Code, Source::Off],
+                forward,
+            ),
             BRAILLE_SEEK_BAR => config.braille_seek_bar = !config.braille_seek_bar,
             PLAYER_BUTTONS => config.player_buttons = !config.player_buttons,
             HINTS => config.key_hints = !config.key_hints,
@@ -445,6 +453,12 @@ impl Settings {
                 Spectrum::Off => "off",
             }
             .into(),
+            SOURCE => match config.source {
+                Source::Column => "name",
+                Source::Code => "short code",
+                Source::Off => "off",
+            }
+            .into(),
             BRAILLE_SEEK_BAR => on_off(config.braille_seek_bar),
             PLAYER_BUTTONS => on_off(config.player_buttons),
             HINTS => on_off(config.key_hints),
@@ -485,6 +499,7 @@ impl Settings {
             ARRANGEMENT => "Classic has the player on top. Panes has a library sidebar and the player at the bottom.",
             ART => "Automatic picks the best your terminal can draw. Blocks work in every terminal.",
             SPECTRUM => "The bars that move with the music. Braille is finer. Use blocks if your font has no braille characters.",
+            SOURCE => "Show whether music comes from Spotify, Plex and so on: by name where there is room, as two letters, or off.",
             BRAILLE_SEEK_BAR => "Draw the seek bar with braille dots instead of a plain bar. Needs a font with braille glyphs.",
             PLAYER_BUTTONS => "Show transport buttons in the player bar. Clicking them needs Mouse on.",
             HINTS => "Name the keys at the bottom of the screen.",
@@ -675,7 +690,14 @@ impl Settings {
             }
             return;
         }
-        for (row, field) in inner.rows().zip(fields) {
+        let visible = inner.height as usize;
+        let offset = if focused && visible > 0 {
+            let pos = self.field.saturating_sub(fields.start);
+            pos.saturating_add(1).saturating_sub(visible)
+        } else {
+            0
+        };
+        for (row, field) in inner.rows().zip(fields.skip(offset)) {
             self.draw_field(frame, palette, mouse, row, field);
         }
     }
@@ -798,10 +820,15 @@ impl Settings {
         for (column, shown) in columns {
             let mut y = column.y;
             for index in shown {
+                let remaining = column.bottom().saturating_sub(y);
                 let h = box_height(index, column.width);
-                if y + h > column.bottom() {
+                let h = if h <= remaining {
+                    h
+                } else if y == column.y && remaining >= 3 {
+                    remaining
+                } else {
                     break;
-                }
+                };
                 let area = Rect {
                     y,
                     height: h,
@@ -1105,6 +1132,7 @@ pub fn show(app: &mut App, config: &Config) {
         app.narrowing = false;
     }
     app.layout = config.layout;
+    app.source = config.source;
     app.track_action = config.track_action;
     app.music.hide(&config.library_hidden);
     if app.layout == Arrangement::Classic && app.focus == crate::ui::Focus::Library {
@@ -1181,6 +1209,7 @@ mod tests {
         );
         assert_eq!(change(|c| c.track_action = TrackAction::Play), (true, true));
         assert_eq!(change(|c| c.spectrum = Spectrum::Off), (true, true));
+        assert_eq!(change(|c| c.source = Source::Off), (true, true));
         assert_eq!(change(|c| c.audio_details = false), (true, true));
         assert_eq!(change(|c| c.braille_seek_bar = true), (true, true));
         assert_eq!(change(|c| c.player_buttons = true), (true, true));

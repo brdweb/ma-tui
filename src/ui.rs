@@ -1242,6 +1242,7 @@ pub struct App {
     /// Show transport buttons in the player bar.
     pub player_buttons: bool,
     pub layout: crate::config::Layout,
+    pub source: crate::config::Source,
     pub track_action: crate::config::TrackAction,
     /// Where the last frame put things, for the mouse.
     pub mouse: crate::mouse::Mouse,
@@ -1322,6 +1323,7 @@ impl Default for App {
             braille_seek_bar: false,
             player_buttons: false,
             layout: crate::config::Layout::default(),
+            source: crate::config::Source::default(),
             track_action: crate::config::TrackAction::default(),
             mouse: crate::mouse::Mouse::default(),
             key_hints: true,
@@ -1377,11 +1379,19 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let strip = strip_rows(app, area.height);
     let spectrum_gap = u16::from(strip > 0);
     let button_row = u16::from(app.player_buttons && area.height >= 18);
-    let quality = if app.audio_details {
+    let mut quality = if app.audio_details {
         crate::presentation::quality(&app.queue_details, app.selected_id.as_deref())
     } else {
         Vec::new()
     };
+    if app.source != crate::config::Source::Off {
+        if let Some(playing) = crate::source::playing(&app.queue_details) {
+            if let Some(first) = quality.first_mut() {
+                first.insert_str(0, " · ");
+            }
+            quality.insert(0, crate::source::name(&playing));
+        }
+    }
     let quality_row = u16::from(!quality.is_empty());
     // A cover needs rows of its own: it must not depend on the spectrum being
     // there, and four rows of player would leave it too small to recognise.
@@ -2393,12 +2403,13 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
 fn track_items<'a>(
     tracks: &'a [TrackView],
     among: &[usize],
-    palette: Palette,
+    app: &App,
     numbered: bool,
     playing: &str,
     width: u16,
     selected: Option<&HashSet<String>>,
 ) -> Vec<ListItem<'a>> {
+    let palette = app.palette;
     // The cursor takes two columns, the number four, the state column eight.
     let state_width = 8usize;
     let title_width =
@@ -2433,28 +2444,49 @@ fn track_items<'a>(
             } else {
                 ""
             };
-            let title_text_width =
-                title_width.saturating_sub(favorite.chars().count() + selection.chars().count());
+            let sources = track.media.as_ref().map_or(&[][..], |media| &media.sources);
+            let badge =
+                (app.source == crate::config::Source::Code && !sources.is_empty()).then(|| {
+                    let colour = crate::source::colour(sources).unwrap_or(palette.secondary);
+                    Span::styled(crate::source::code(sources), Style::default().fg(colour))
+                });
+            let badge_width = badge.as_ref().map_or(0, |span| span.width() + 1);
+            let title_text_width = title_width
+                .saturating_sub(badge_width + favorite.chars().count() + selection.chars().count());
             let title = truncate(&track.title, title_text_width);
+            let mut top = vec![Span::raw(position.clone())];
+            if let Some(badge) = badge {
+                top.push(badge);
+                top.push(Span::raw(" "));
+            }
+            top.push(Span::raw(format!(
+                "{title:<title_text_width$}{favorite}{selection}"
+            )));
+            top.push(Span::styled(
+                format!("{state:>state_width$}"),
+                Style::default().fg(if state == "PLAYING" {
+                    palette.accent
+                } else {
+                    palette.secondary
+                }),
+            ));
+            let artist = if app.source == crate::config::Source::Column && !sources.is_empty() {
+                let label = crate::source::label(sources);
+                if track.artist.is_empty() {
+                    label
+                } else {
+                    format!("{} · {label}", track.artist)
+                }
+            } else {
+                track.artist.clone()
+            };
             ListItem::new(vec![
-                Line::from(vec![
-                    Span::raw(format!(
-                        "{position}{title:<title_text_width$}{favorite}{selection}"
-                    )),
-                    Span::styled(
-                        format!("{state:>state_width$}"),
-                        Style::default().fg(if state == "PLAYING" {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        }),
-                    ),
-                ]),
+                Line::from(top),
                 Line::styled(
                     format!(
                         "{}{}",
                         " ".repeat(position.len()),
-                        truncate(&track.artist, title_width)
+                        truncate(&artist, title_width)
                     ),
                     Style::default().fg(palette.secondary),
                 ),
@@ -2591,7 +2623,7 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
         app,
         Pane::Queue,
         body,
-        track_items(&app.queue, &among, palette, true, playing, body.width, None),
+        track_items(&app.queue, &among, app, true, playing, body.width, None),
         &among,
         empty,
     );
@@ -2678,7 +2710,7 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
         track_items(
             &app.results,
             &among,
-            palette,
+            app,
             false,
             "",
             area.width,

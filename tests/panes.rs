@@ -551,6 +551,12 @@ fn the_play_bar_names_the_quality_in_its_border() {
     let line = last(&mut app);
     assert!(line.ends_with("─ FLAC 96 kHz 24-bit ─╯"), "{line}");
 
+    // Where it comes from is in front, unless that is not wanted.
+    app.queue_details["current_item"]["streamdetails"]["provider"] = json!("qobuz--x");
+    let line = last(&mut app);
+    assert!(line.ends_with("─ Qobuz · FLAC 96 kHz 24-bit ─╯"), "{line}");
+    app.source = ma_tui::config::Source::Off;
+
     // What does not fit is left out from the end.
     app.queue_details["current_item"]["streamdetails"]["audio_processing"] = json!({
         "queue_processing": {"normalization": {"mode": "dynamic"}},
@@ -568,6 +574,83 @@ fn the_play_bar_names_the_quality_in_its_border() {
     }
     app.audio_details = false;
     assert!(!last(&mut app).contains("kHz"));
+}
+
+#[test]
+fn sources_are_shown_as_configured() {
+    use ma_tui::config::Source;
+    let mapped = |index: usize, domains: &[&str]| {
+        let mappings: Vec<_> = domains
+            .iter()
+            .map(|d| json!({"provider_domain": d, "provider_instance": format!("{d}--x")}))
+            .collect();
+        Media::parse(
+            &json!({"name": format!("Song {index}"), "item_id": index.to_string(),
+                "provider": "library", "uri": format!("library://track/{index}"),
+                "artists": [{"name": "Somebody"}], "provider_mappings": mappings}),
+            "track",
+        )
+    };
+    let items = vec![
+        mapped(0, &["spotify", "plex"]),
+        mapped(1, &["opensubsonic"]),
+    ];
+    let mut app = App {
+        layout: Layout::Panes,
+        connected: true,
+        focus: Focus::Music,
+        content: Focus::Music,
+        artist: "Somebody".into(),
+        ..Default::default()
+    };
+    app.queue_details = json!({"current_item": {"streamdetails": {"provider": "spotify--x"}}});
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    let generation = app.music.generation;
+    app.music.apply(generation, Ok((items.clone(), None)));
+    let show = |app: &mut App, source, width: u16| {
+        app.source = source;
+        screen(app, width, 30).join("\n")
+    };
+    let find_row = |text: &str, title: &str| -> String {
+        text.lines()
+            .find(|line| line.contains(title))
+            .unwrap()
+            .to_owned()
+    };
+    // Column is the default.
+    assert_eq!(app.source, Source::Column);
+    let text = show(&mut app, Source::Column, 120);
+    assert!(text.contains("Source"), "{text}");
+    assert!(find_row(&text, "Song 0").contains("Plex +1"), "{text}");
+    assert!(text.contains("─ Spotify ─"), "{text}");
+    // Too narrow for names falls back to two-letter codes.
+    let text = show(&mut app, Source::Column, 80);
+    assert!(find_row(&text, "Song 0").contains("PX+"), "{text}");
+    let text = show(&mut app, Source::Code, 120);
+    assert!(find_row(&text, "Song 0").contains("PX+"), "{text}");
+    assert!(find_row(&text, "Song 1").contains("SU "), "{text}");
+    assert!(text.contains("╰─ Plex, Spotify ─"), "{text}");
+    let text = show(&mut app, Source::Off, 120);
+    assert!(!text.contains("PX+") && !text.contains("Plex") && !text.contains("Spotify"));
+
+    // The queue and the search results say it too.
+    let track_view = |media: &Media| TrackView {
+        id: media.id.clone(),
+        title: media.title.clone(),
+        artist: "Somebody".into(),
+        media: Some(media.clone()),
+        ..Default::default()
+    };
+    app.queue = items.iter().map(track_view).collect();
+    app.results = app.queue.clone();
+    for pane in [Focus::Queue, Focus::Search] {
+        (app.focus, app.content) = (pane, pane);
+        let text = show(&mut app, Source::Code, 120);
+        assert!(find_row(&text, "Song 0").contains("PX+"), "{text}");
+        assert!(text.contains(" Plex, Spotify "), "{text}");
+        let text = show(&mut app, Source::Column, 120);
+        assert!(find_row(&text, "Song 1").contains("Subsonic"), "{text}");
+    }
 }
 
 #[test]

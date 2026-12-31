@@ -59,6 +59,18 @@ pub enum StreamFormat {
     Opus,
 }
 
+/// How MA-TUI says which music provider an item comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// Its name in a column (or beside details), or the code where there is no room.
+    #[default]
+    Column,
+    /// Two coloured letters in front of the title.
+    Code,
+    Off,
+}
+
 /// How album art is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -153,6 +165,7 @@ pub struct Config {
     /// Show album art, where the terminal and the server can both supply it.
     pub album_art: AlbumArt,
     pub layout: Layout,
+    pub source: Source,
     /// Name the keys at the bottom of the screen. Off leaves one status line.
     pub key_hints: bool,
     /// Ask before `q` quits.
@@ -187,6 +200,7 @@ impl Default for Config {
             player_buttons: false,
             album_art: AlbumArt::default(),
             layout: Layout::default(),
+            source: Source::default(),
             key_hints: true,
             confirm_quit: false,
             mouse: false,
