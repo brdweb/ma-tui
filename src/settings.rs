@@ -1156,6 +1156,7 @@ pub fn show(app: &mut App, config: &Config) {
     app.key_hints = config.key_hints;
     app.confirm_quit = config.confirm_quit;
     app.modal_popups = config.modal_popups;
+    app.keys = config.keys.clone();
     if app.layout != config.layout {
         app.narrowing = false;
     }
@@ -1234,6 +1235,17 @@ mod tests {
         assert_eq!(change(|c| c.remember_volume = true), (true, true));
         assert_eq!(change(|c| c.confirm_quit = true), (true, true));
         assert_eq!(change(|c| c.modal_popups = false), (true, true));
+        assert_eq!(
+            change(|c| {
+                c.keys
+                    .set(
+                        crate::keys::Shortcut::Quit,
+                        vec!["Alt-q".to_owned().try_into().unwrap()],
+                    )
+                    .unwrap();
+            }),
+            (true, true)
+        );
         assert_eq!(
             change(|c| c.library_hidden = vec![LibraryEntry::Audiobooks]),
             (true, true)

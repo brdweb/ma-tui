@@ -1782,3 +1782,36 @@ fn modal_popups_render_centered_by_default_and_inline_when_disabled() {
         );
     }
 }
+
+#[test]
+fn custom_keybindings_translate_pressed_keys_and_keep_text_input_literal() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ma_tui::keys::{Key, Shortcut};
+    let mut app = ui::App::default();
+    app.keys
+        .set(
+            Shortcut::Quit,
+            vec![Key::try_from("Alt-q".to_owned()).unwrap()],
+        )
+        .unwrap();
+    // Old default `q` no longer quits; `Alt-q` does.
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
+        ui::Action::None
+    );
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT)),
+        ui::Action::Quit
+    );
+    // Search input still accepts literal characters even when keys are rebound.
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
+        ui::Action::None
+    );
+    assert!(app.editing);
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
+        ui::Action::None
+    );
+    assert_eq!(app.query, "q");
+}

@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod details;
 pub mod events;
 pub mod filter;
+pub mod keys;
 pub mod layout;
 pub mod layout_editor;
 pub mod lyrics;
