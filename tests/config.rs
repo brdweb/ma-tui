@@ -163,3 +163,13 @@ fn braille_seek_bar_and_player_buttons_default_off_and_round_trip() {
     assert!(parsed.braille_seek_bar);
     assert!(parsed.player_buttons);
 }
+
+#[test]
+fn audio_details_defaults_on_and_round_trips() {
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(defaults.audio_details);
+    let cfg = config::Config::parse("player_id = 'test'\naudio_details = false").unwrap();
+    assert!(!cfg.audio_details);
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    assert!(!config::Config::parse(&saved).unwrap().audio_details);
+}

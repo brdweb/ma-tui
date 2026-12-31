@@ -32,16 +32,17 @@ pub const FORMAT: usize = 9;
 pub const TRACK: usize = 10;
 pub const MPRIS: usize = 11;
 pub const NOTIFICATIONS: usize = 12;
-pub const ARRANGEMENT: usize = 13;
-pub const ART: usize = 14;
-pub const SPECTRUM: usize = 15;
-pub const BRAILLE_SEEK_BAR: usize = 16;
-pub const PLAYER_BUTTONS: usize = 17;
-pub const HINTS: usize = 18;
-pub const MOUSE: usize = 19;
-pub const CONFIRM: usize = 20;
+pub const AUDIO_DETAILS: usize = 13;
+pub const ARRANGEMENT: usize = 14;
+pub const ART: usize = 15;
+pub const SPECTRUM: usize = 16;
+pub const BRAILLE_SEEK_BAR: usize = 17;
+pub const PLAYER_BUTTONS: usize = 18;
+pub const HINTS: usize = 19;
+pub const MOUSE: usize = 20;
+pub const CONFIRM: usize = 21;
 /// The first of the library's entries, which are a field each.
-pub const LIBRARY: usize = 21;
+pub const LIBRARY: usize = 22;
 /// Custom colors stored in `~/.config/ma-tui/colors.toml`.
 pub const COLORS: usize = LIBRARY + LibraryEntry::ALL.len();
 pub const COLOR_BACKGROUND: usize = COLORS;
@@ -76,6 +77,7 @@ const LABELS: [&str; SAVE] = [
     "Enter/double-click",
     "Media keys",
     "Notifications",
+    "Audio details",
     "Layout",
     "Album art",
     "Spectrum",
@@ -265,6 +267,7 @@ impl Settings {
             ),
             MPRIS => config.mpris = !config.mpris,
             NOTIFICATIONS => config.notifications = !config.notifications,
+            AUDIO_DETAILS => config.audio_details = !config.audio_details,
             ARRANGEMENT => cycle(
                 &mut config.layout,
                 &[Arrangement::Classic, Arrangement::Panes],
@@ -422,6 +425,7 @@ impl Settings {
             .into(),
             MPRIS => on_off(config.mpris),
             NOTIFICATIONS => on_off(config.notifications),
+            AUDIO_DETAILS => on_off(config.audio_details),
             ARRANGEMENT => match config.layout {
                 Arrangement::Classic => "classic",
                 Arrangement::Panes => "panes",
@@ -477,6 +481,7 @@ impl Settings {
             TRACK => "What Enter and a double-click do with a track. Playing replaces the queue; \"play from here\" also adds what follows in an album or playlist. P and a right-click always open the menu.",
             MPRIS => "Let the media keys and desktop bars control the player.",
             NOTIFICATIONS => "Show a desktop notification when the track changes. Needs media keys on.",
+            AUDIO_DETAILS => "Show audio format and DSP path in the player (below the artist in classic, in the play bar border in panes).",
             ARRANGEMENT => "Classic has the player on top. Panes has a library sidebar and the player at the bottom.",
             ART => "Automatic picks the best your terminal can draw. Blocks work in every terminal.",
             SPECTRUM => "The bars that move with the music. Braille is finer. Use blocks if your font has no braille characters.",
@@ -1091,6 +1096,7 @@ pub fn only_display(a: &Config, b: &Config) -> bool {
 /// Apply the settings that concern only the screen.
 pub fn show(app: &mut App, config: &Config) {
     app.spectrum_style = config.spectrum;
+    app.audio_details = config.audio_details;
     app.braille_seek_bar = config.braille_seek_bar;
     app.player_buttons = config.player_buttons;
     app.key_hints = config.key_hints;
@@ -1175,6 +1181,7 @@ mod tests {
         );
         assert_eq!(change(|c| c.track_action = TrackAction::Play), (true, true));
         assert_eq!(change(|c| c.spectrum = Spectrum::Off), (true, true));
+        assert_eq!(change(|c| c.audio_details = false), (true, true));
         assert_eq!(change(|c| c.braille_seek_bar = true), (true, true));
         assert_eq!(change(|c| c.player_buttons = true), (true, true));
         assert_eq!(change(|c| c.album_art = AlbumArt::Off), (true, false));

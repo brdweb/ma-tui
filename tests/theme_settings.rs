@@ -257,6 +257,16 @@ fn braille_seek_bar_and_player_buttons_toggle_in_settings_and_apply_to_app() {
     assert!(parsed.braille_seek_bar && parsed.player_buttons);
     ma_tui::settings::show(&mut app, &parsed);
     assert!(app.braille_seek_bar && app.player_buttons);
+
+    app.settings.as_mut().unwrap().field = ma_tui::settings::AUDIO_DETAILS;
+    assert!(app.settings.as_ref().unwrap().config.audio_details);
+    app.key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    assert!(!app.settings.as_ref().unwrap().config.audio_details);
+    let parsed =
+        Config::parse(&toml::to_string(&app.settings.as_ref().unwrap().config).unwrap()).unwrap();
+    assert!(!parsed.audio_details);
+    ma_tui::settings::show(&mut app, &parsed);
+    assert!(!app.audio_details);
 }
 
 fn screen(app: &mut App, width: u16, height: u16) -> Vec<String> {
@@ -325,6 +335,7 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Enter/double-click",
             "Media keys",
             "Notifications",
+            "Audio details",
             "Layout",
             "Album art",
             "Spectrum",

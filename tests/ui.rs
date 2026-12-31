@@ -1130,7 +1130,10 @@ fn the_bottom_is_one_status_line_without_key_hints() {
     for (width, height) in [(110, 30), (50, 16)] {
         let rows = screen(&mut app, width, height);
         let last = rows.last().unwrap();
-        assert!(last.starts_with("Connected ") && last.ends_with("? controls"));
+        assert!(
+            last.starts_with("Connected ") && last.ends_with("/ Search · ? Help · F2 Settings"),
+            "{width}x{height}: {last}"
+        );
         assert!(rows[rows.len() - 2].starts_with('─'), "nothing above it");
         assert!(!rows.concat().contains("Local audio"));
     }
@@ -1141,7 +1144,10 @@ fn the_bottom_is_one_status_line_without_key_hints() {
     assert!(last.contains("connection lost · Connected"), "{last}");
     app.status = "e".repeat(60);
     let last = screen(&mut app, 110, 30).pop().unwrap();
-    assert!(last.contains(&app.status) && !last.contains("? controls"));
+    assert!(
+        last.contains(&app.status) && !last.contains("? Help"),
+        "{last}"
+    );
 
     app.music.filtering = true;
     let last = screen(&mut app, 110, 30).pop().unwrap();
@@ -1330,6 +1336,7 @@ fn classic_shows_quality_dsp_and_remaining_time() {
             ..Default::default()
         }],
         title: "Track".into(),
+        artist: "Artist name".into(),
         elapsed: 60.0,
         duration: 180.0,
         queue_details: serde_json::json!({"current_item": {"streamdetails": {
@@ -1342,14 +1349,71 @@ fn classic_shows_quality_dsp_and_remaining_time() {
         ..Default::default()
     };
     let rows = render_rows(&mut app, 110, 30);
-    assert!(rows.concat().contains("1:00 / 3:00 (-2:00)"));
-    assert!(rows
+    let artist_row = rows
         .iter()
-        .any(|row| row.ends_with("─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled ──")));
-    let narrow = render_rows(&mut app, 50, 16);
-    assert!(narrow
+        .position(|row| row.contains("Artist name"))
+        .unwrap();
+    assert!(rows[artist_row].contains("1:00 / 3:00 (-2:00)"));
+    assert!(
+        rows[artist_row + 1].starts_with("FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled"),
+        "{}",
+        rows[artist_row + 1]
+    );
+    assert!(!rows
         .iter()
-        .any(|row| row.ends_with("─ FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit ──")));
+        .any(|row| row.starts_with('─') && row.contains("FLAC")));
+
+    let narrow = render_rows(&mut app, 45, 16);
+    assert!(!narrow.concat().contains("FLAC"));
+
+    // At minimum 50x16, it sits directly under the artist line without overflowing.
+    let min_rows = render_rows(&mut app, 50, 16);
+    let min_artist = min_rows
+        .iter()
+        .position(|row| row.contains("Artist name"))
+        .unwrap();
+    assert!(min_rows[min_artist + 1].starts_with("FLAC 96 kHz 24-bit"));
+
+    // Turning audio details off hides it entirely.
+    app.audio_details = false;
+    let hidden = render_rows(&mut app, 110, 30);
+    assert!(!hidden.concat().contains("FLAC 96 kHz"));
+}
+
+#[test]
+fn classic_leaves_a_gap_between_spectrum_and_seek_bar() {
+    let mut app = ui::App {
+        spectrum: Some(ma_tui::visualizer::Analyzer::new()),
+        connected: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Office".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(50),
+            ..Default::default()
+        }],
+        title: "Track".into(),
+        ..Default::default()
+    };
+    let rows = render_rows(&mut app, 110, 30);
+    let baseline = rows.iter().position(|row| row.starts_with("···")).unwrap();
+    let transport = rows
+        .iter()
+        .position(|row| row.contains("▶ PLAYING"))
+        .unwrap();
+    assert_eq!(
+        transport,
+        baseline + 2,
+        "expected one blank row gap:\n{}",
+        rows.join("\n")
+    );
+    assert!(
+        rows[baseline + 1].trim().is_empty(),
+        "{:?}",
+        rows[baseline + 1]
+    );
 }
 
 #[test]

@@ -798,6 +798,14 @@ fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filter
         );
     }
     assert!(send(&mut app, "Now this", CLICK) == Some(Action::Toggle));
+    let rows = screen(&mut app);
+    assert!(!rows[0].contains("/ Search"));
+    let rule = rows.iter().rposition(|row| row.starts_with('─')).unwrap();
+    assert!(
+        rows[rule + 1].ends_with("/ Search · ? Help · F2 Settings"),
+        "{}",
+        rows[rule + 1]
+    );
     send(&mut app, "/ Search", CLICK);
     assert!(app.editing);
     app.editing = false;
@@ -810,6 +818,14 @@ fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filter
     send(&mut app, "‹ Back", CLICK);
     assert!(app.menu.is_none());
     assert!(send(&mut app, "F2 Settings", CLICK) == Some(Action::OpenSettings));
+    app.key_hints = false;
+    let compact = screen(&mut app);
+    assert!(compact
+        .last()
+        .unwrap()
+        .ends_with("/ Search · ? Help · F2 Settings"));
+    assert!(send(&mut app, "F2 Settings", CLICK) == Some(Action::OpenSettings));
+    app.key_hints = true;
 
     // ‹ Back leaves search results and music pages.
     app.focus = Focus::Search;

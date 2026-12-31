@@ -166,6 +166,8 @@ pub struct Config {
     pub mpris: bool,
     /// Show a desktop notification when the playing track changes.
     pub notifications: bool,
+    /// Show audio file format and DSP signal path in the player.
+    pub audio_details: bool,
 }
 
 impl Default for Config {
@@ -192,6 +194,7 @@ impl Default for Config {
             library_hidden: Vec::new(),
             mpris: true,
             notifications: false,
+            audio_details: true,
         }
     }
 }
