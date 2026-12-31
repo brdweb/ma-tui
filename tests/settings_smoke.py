@@ -122,22 +122,22 @@ else:
         def visible(value): until(lambda:value in '\n'.join(screen.display))
         try:
             if not restart:
-                visible('CONNECTION SETTINGS')
+                visible('SETTINGS')
                 assert b'\x1b[?2004h' in output
                 os.write(master,b'\x15')
                 os.write(master,b'\x1b[200~' + f'http://127.0.0.1:{server.server_port}{prefix}\r\n'.encode() + b'\x1b[201~')
                 if token_mode:
-                    os.write(master,b'\t\t\t\x1b[200~fixture-token\x1b[201~\t\t\t\t\t\t\t\r')
+                    os.write(master,b'\x1b[B'*3 + b'\x1b[200~fixture-token\x1b[201~' + b'\x1b[Z' + b'\r')
                     visible('HTTP 405')
                     assert not (tmp/'keyring').exists()
-                    assert any('Profile token:' in line and '•' in line for line in screen.display), 'failed test cleared the token'
+                    assert any('Profile token' in line and '•' in line for line in screen.display), 'failed test cleared the token'
                     os.write(master,b'\r')  # Retry the retained token without repasting it.
                 else:
-                    os.write(master,b'\tfixture-user\twrong-password\t\t\t\t\t\t\t\t\r')
+                    os.write(master,b'\x1b[Bfixture-user\x1b[Bwrong-password' + b'\x1b[Z' + b'\r')
                     visible('Login rejected (HTTP 401)')
                     assert not (tmp/'keyring').exists()
-                    assert any('Password:' in line and '•' in line for line in screen.display), 'failed test cleared the password'
-                    os.write(master,b'\t\t\t\x15\x1b[200~fixture-password\r\n\x1b[201~\t\t\t\t\t\t\t\t\r')
+                    assert any('Password' in line and '•' in line for line in screen.display), 'failed test cleared the password'
+                    os.write(master,b'\t' + b'\x1b[B'*2 + b'\x15\x1b[200~fixture-password\r\n\x1b[201~' + b'\x1b[Z' + b'\r')
             visible('Fixture speaker')
             assert b'fixture-password' not in output
             assert b'fixture-token' not in output

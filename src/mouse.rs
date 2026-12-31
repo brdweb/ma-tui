@@ -31,6 +31,10 @@ pub enum Spot {
     Progress,
     /// The rest of the player.
     Player,
+    /// A field of the settings.
+    Setting(usize),
+    /// A choice in the settings: on to the next value, or back.
+    Step(usize, bool),
 }
 
 /// What the last frame put where. Drawing only borrows the state it draws, so
@@ -104,8 +108,19 @@ fn press(app: &mut App, code: KeyCode) -> Action {
 /// Act on a mouse event. `None` means it changed nothing, so nothing has to be
 /// drawn: moving the pointer sends a steady stream of them.
 pub fn event(app: &mut App, event: MouseEvent) -> Option<Action> {
-    if app.settings.is_some() {
-        return None;
+    if let Some(settings) = &mut app.settings {
+        let (_, spot) = app.mouse.at(event.column, event.row, |_| true)?;
+        return match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => settings.mouse(spot, false),
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let Spot::Step(field, _) = spot else {
+                    return None;
+                };
+                let up = event.kind == MouseEventKind::ScrollUp;
+                settings.mouse(Spot::Step(field, up), true)
+            }
+            _ => None,
+        };
     }
     let (column, row) = (event.column, event.row);
     match event.kind {
@@ -166,7 +181,7 @@ fn wheel(app: &mut App, spot: Spot, down: bool) -> Option<Action> {
             };
             Some(Action::None)
         }
-        Spot::Key(_) => None,
+        _ => None,
     }
 }
 
@@ -251,7 +266,7 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
             let part = f64::from(column - area.x) / f64::from(area.width);
             Some(app.seek_to(part * app.duration))
         }
-        Spot::Player => None,
+        Spot::Player | Spot::Setting(_) | Spot::Step(..) => None,
     }
 }
 

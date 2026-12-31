@@ -87,7 +87,13 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
 
 /// A bordered pane, returning the area inside it. The focused one has the
 /// accent colour on its border and title.
-fn pane(frame: &mut Frame, area: Rect, palette: Palette, title: &str, focused: bool) -> Rect {
+pub(crate) fn pane(
+    frame: &mut Frame,
+    area: Rect,
+    palette: Palette,
+    title: &str,
+    focused: bool,
+) -> Rect {
     let colour = if focused {
         palette.accent
     } else {

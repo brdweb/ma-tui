@@ -817,7 +817,9 @@ Verification used local fixtures and the session bus only, not a live server.
 
 - Retain Rust/Ratatui and the exact Sendspin 0.4.0 pin. The laptop endpoint is
   embedded in MA-TUI, active while the application runs; no background service.
-- The settings screen is limited to connection/login and the local endpoint.
+- The settings screen covers everything in the configuration except the player
+  identity and the output buffer. Unchanged credentials are neither tested nor
+  saved again, so the other settings can be changed while the server is away.
   Built-in login uses POST `/auth/login` with `provider_id`, `credentials`, and
   `device_name`, then reads `token`. It uses the returned session token rather
   than creating another long-lived token on each settings save. Profile tokens

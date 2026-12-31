@@ -43,7 +43,7 @@ fn settings_masks_credentials_and_never_dispatches_playback_shortcuts() {
         settings: Some(Settings::new(Config::default())),
         ..Default::default()
     };
-    app.settings.as_mut().unwrap().field = 2;
+    app.settings.as_mut().unwrap().field = ma_tui::settings::PASSWORD;
     for c in "quiet secret +np".chars() {
         assert_eq!(
             app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)),
@@ -64,7 +64,7 @@ fn settings_masks_credentials_and_never_dispatches_playback_shortcuts() {
         assert!(!text.contains("quiet secret"));
     }
     assert_eq!(app.settings.as_ref().unwrap().password, "quiet secret +np");
-    app.settings.as_mut().unwrap().field = 10;
+    app.settings.as_mut().unwrap().field = ma_tui::settings::SAVE;
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         Action::SaveSettings
@@ -91,17 +91,17 @@ fn settings_toggles_and_saves_key_hints() {
     };
 
     assert!(app.settings.as_ref().unwrap().config.key_hints);
-    assert!(render(&mut app, 110, 30).contains("Show key hints: Yes"));
-    assert!(render(&mut app, 50, 16).contains("Show key hints: Yes"));
+    assert!(render(&mut app, 110, 30).contains("Key hints"));
+    assert!(render(&mut app, 110, 30).contains("‹ on ›"));
 
-    app.settings.as_mut().unwrap().field = 7;
+    app.settings.as_mut().unwrap().field = ma_tui::settings::HINTS;
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
         Action::None
     );
     assert!(!app.settings.as_ref().unwrap().config.key_hints);
-    assert!(render(&mut app, 110, 30).contains("Show key hints: No"));
-    assert!(render(&mut app, 50, 16).contains("Show key hints: No"));
+    assert!(render(&mut app, 110, 30).contains("‹ off ›"));
+    assert!(render(&mut app, 50, 16).contains("‹ off ›"));
 
     // Left and Right also toggle, matching the local speaker toggle.
     assert_eq!(
@@ -134,8 +134,8 @@ fn paste_stays_in_active_field_and_rejects_oversized_input_without_truncation() 
     app.paste(&format!("{url}\r\n\t"));
     let settings = app.settings.as_ref().unwrap();
     assert_eq!(settings.config.server, url);
-    assert_eq!(settings.field, 0);
-    app.settings.as_mut().unwrap().field = 3;
+    assert_eq!(settings.field, ma_tui::settings::SERVER);
+    app.settings.as_mut().unwrap().field = ma_tui::settings::TOKEN;
     app.paste("fixture-secret\r\n");
     assert_eq!(app.settings.as_ref().unwrap().token, "fixture-secret");
     app.paste(&"x".repeat(4096));
@@ -182,7 +182,7 @@ fn settings_change_and_save_the_layout() {
     };
     let layout = |app: &App| app.settings.as_ref().unwrap().config.layout;
     assert_eq!(layout(&app), Layout::Classic, "the default");
-    app.settings.as_mut().unwrap().field = 8;
+    app.settings.as_mut().unwrap().field = ma_tui::settings::ARRANGEMENT;
     for (key, expected) in [
         (KeyCode::Char(' '), Layout::Panes),
         (KeyCode::Right, Layout::Classic),
@@ -192,7 +192,7 @@ fn settings_change_and_save_the_layout() {
         assert_eq!(action, Action::None);
         assert_eq!(layout(&app), expected);
     }
-    // The smallest window still shows the whole form.
+    // The smallest window still shows the selected field and the save button.
     for (width, height) in [(50, 16), (110, 30)] {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
@@ -201,7 +201,8 @@ fn settings_change_and_save_the_layout() {
             .unwrap();
         let cells = &terminal.backend().buffer().content;
         let screen: String = cells.iter().map(|cell| cell.symbol()).collect();
-        assert!(screen.contains("Layout: Panes") && screen.contains("[ Test connection"));
+        assert!(screen.contains("Layout") && screen.contains("panes"));
+        assert!(screen.contains("[ Test connection and save ]"));
     }
     let text = toml::to_string(&app.settings.as_ref().unwrap().config).unwrap();
     assert_eq!(Config::parse(&text).unwrap().layout, Layout::Panes);
@@ -216,7 +217,7 @@ fn the_mouse_is_off_until_it_is_turned_on_in_the_settings() {
     };
     let mouse = |app: &App| app.settings.as_ref().unwrap().config.mouse;
     assert!(!mouse(&app), "the default");
-    app.settings.as_mut().unwrap().field = 9;
+    app.settings.as_mut().unwrap().field = ma_tui::settings::MOUSE;
     for (key, expected) in [
         (KeyCode::Char(' '), true),
         (KeyCode::Right, false),
@@ -228,4 +229,162 @@ fn the_mouse_is_off_until_it_is_turned_on_in_the_settings() {
     }
     let text = toml::to_string(&app.settings.as_ref().unwrap().config).unwrap();
     assert!(Config::parse(&text).unwrap().mouse);
+}
+
+fn screen(app: &mut App, width: u16, height: u16) -> Vec<String> {
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| ma_tui::ui::draw(frame, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(width as usize)
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+        .collect()
+}
+
+fn with_login() -> App {
+    let config = Config::default();
+    let mut settings = Settings::new(config.clone());
+    settings.saved = Some(config.server);
+    App {
+        settings: Some(settings),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_saved_login_is_kept_until_something_about_it_changes() {
+    use ma_tui::settings::{NAME, PASSWORD, SERVER, TOKEN, USERNAME};
+    let mut app = with_login();
+    let shown = screen(&mut app, 110, 24).join("\n");
+    assert!(shown.contains("keep current token") && shown.contains("[ Save ]"));
+    for field in [SERVER, USERNAME, PASSWORD, TOKEN] {
+        app.settings.as_mut().unwrap().field = field;
+        app.paste("x");
+        let shown = screen(&mut app, 110, 24).join("\n");
+        assert!(!shown.contains("keep current token"), "{field}");
+        assert!(shown.contains("[ Test connection and save ]"), "{field}");
+        app.key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+        assert!(app.settings.as_ref().unwrap().keeps_login(), "{field}");
+    }
+    app.settings.as_mut().unwrap().field = NAME;
+    app.paste("x");
+    assert!(app.settings.as_ref().unwrap().keeps_login());
+    // Nothing to keep the first time.
+    app.settings.as_mut().unwrap().saved = None;
+    assert!(!screen(&mut app, 110, 24)
+        .join("\n")
+        .contains("keep current"));
+}
+
+#[test]
+fn every_field_can_be_reached_and_seen_at_any_size() {
+    for (width, height) in [(110, 30), (100, 18), (99, 40), (60, 20), (50, 16)] {
+        let mut app = with_login();
+        for label in [
+            "Server URL",
+            "Username",
+            "Password",
+            "Profile token",
+            "Speaker name",
+            "Use as a speaker",
+            "Audio output",
+            "Startup volume",
+            "Media keys",
+            "Notifications",
+            "Layout",
+            "Album art",
+            "Spectrum",
+            "Key hints",
+            "Mouse",
+            "[ Save ]",
+        ] {
+            let shown = screen(&mut app, width, height).join("\n");
+            assert!(shown.contains(label), "{label} {width}x{height}\n{shown}");
+            app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        }
+        assert_eq!(app.settings.as_ref().unwrap().field, 0);
+    }
+}
+
+#[test]
+fn choices_change_with_the_arrows_and_the_mouse() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ma_tui::{config::AlbumArt, settings};
+    let mut app = with_login();
+    let send = |app: &mut App, row: &str, text: &str, kind| {
+        let rows = screen(app, 110, 24);
+        let (y, line) = rows
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains(row))
+            .unwrap();
+        let from = line.find(row).unwrap();
+        let byte = from + line[from..].find(text).unwrap();
+        ma_tui::mouse::event(
+            app,
+            MouseEvent {
+                kind,
+                column: line[..byte].chars().count() as u16,
+                row: y as u16,
+                modifiers: KeyModifiers::NONE,
+            },
+        )
+    };
+    let click = MouseEventKind::Down(MouseButton::Left);
+    let art = |app: &App| app.settings.as_ref().unwrap().config.album_art;
+    let volume = |app: &App| app.settings.as_ref().unwrap().config.volume;
+    // The label only selects; the value and its arrows change it.
+    send(&mut app, "Album art", "Album", click);
+    assert_eq!(app.settings.as_ref().unwrap().field, settings::ART);
+    assert_eq!(art(&app), AlbumArt::Auto);
+    send(&mut app, "Album art", "automatic", click);
+    assert_eq!(art(&app), AlbumArt::Kitty);
+    send(&mut app, "Album art", "‹", click);
+    send(&mut app, "Album art", "‹", click);
+    assert_eq!(art(&app), AlbumArt::Off);
+    app.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+    assert_eq!(art(&app), AlbumArt::Auto);
+    // The wheel only changes what is selected.
+    let up = MouseEventKind::ScrollUp;
+    assert!(send(&mut app, "Startup volume", "50%", up).is_none());
+    app.settings.as_mut().unwrap().field = settings::VOLUME;
+    send(&mut app, "Startup volume", "50%", up);
+    assert_eq!(volume(&app), 55);
+    for _ in 0..20 {
+        app.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+    }
+    assert_eq!(volume(&app), 100);
+    assert!(send(&mut app, "[ Save ]", "Save", click) == Some(Action::SaveSettings));
+    app.settings.as_mut().unwrap().busy = true;
+    assert!(send(&mut app, "[ Save ]", "Save", click).is_none());
+    assert!(send(&mut app, "[ Cancel ]", "Cancel", click) == Some(Action::Quit));
+}
+
+#[test]
+fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
+    use ma_tui::settings::{ARRANGEMENT, MPRIS, NAME, PASSWORD, SAVE, SERVER, USERNAME, VOLUME};
+    let mut app = with_login();
+    let mut press = |code| {
+        app.key(KeyEvent::new(code, KeyModifiers::NONE));
+        app.settings.as_ref().unwrap().field
+    };
+    for expected in [NAME, MPRIS, ARRANGEMENT, SAVE, SERVER] {
+        assert_eq!(press(KeyCode::Tab), expected);
+    }
+    for expected in [SAVE, ARRANGEMENT, MPRIS, NAME, SERVER] {
+        assert_eq!(press(KeyCode::BackTab), expected);
+    }
+    assert_eq!(press(KeyCode::Down), USERNAME);
+    assert_eq!(press(KeyCode::Down), PASSWORD);
+    // From the middle of one it leads to the start of the next or the last.
+    assert_eq!(press(KeyCode::Tab), NAME);
+    assert_eq!(press(KeyCode::Up), NAME - 1);
+    assert_eq!(press(KeyCode::BackTab), SAVE);
+    assert_eq!(press(KeyCode::BackTab), ARRANGEMENT);
+    assert_eq!(press(KeyCode::BackTab), MPRIS);
+    assert_eq!(press(KeyCode::Up), VOLUME);
+    assert_eq!(press(KeyCode::Tab), MPRIS);
 }

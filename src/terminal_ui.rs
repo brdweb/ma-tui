@@ -112,8 +112,7 @@ pub fn run(
         event::EnableBracketedPaste,
         cursor::Hide
     )?;
-    // The settings are all typing, where selecting text matters more.
-    if app.mouse.enabled && app.settings.is_none() {
+    if app.mouse.enabled {
         execute!(io::stdout(), event::EnableMouseCapture)?;
     }
     let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
