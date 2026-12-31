@@ -283,3 +283,58 @@ fn reopening_a_menu_shows_its_first_section_heading() {
         "first section heading was hidden by stale menu scroll offset"
     );
 }
+
+#[test]
+fn choosing_a_player_leaves_the_rest_of_the_screen_alone() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    let mut app = app(Layout::Panes);
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    app.results = vec![TrackView {
+        title: "Found".into(),
+        ..Default::default()
+    }];
+    let choose = |app: &mut App, name: &str| {
+        let action = send(app, name, CLICK);
+        assert!(matches!(action, Some(Action::Select(_))));
+        // As when the server has answered, until when the old queue is shown.
+        app.leaving = None;
+        app.queue = vec![TrackView {
+            title: "Its queue".into(),
+            ..Default::default()
+        }];
+        screen(app).join("\n")
+    };
+    // An open page, then search results, stay where they are.
+    let shown = choose(&mut app, "Speaker two");
+    assert!(shown.contains("Recent ") && !shown.contains("Its queue"));
+    assert!(app.focus == Focus::Music);
+    (app.focus, app.content) = (Focus::Search, Focus::Search);
+    let shown = choose(&mut app, "Speaker one");
+    assert!(shown.contains("Found") && !shown.contains("Its queue"));
+    assert!(app.focus == Focus::Search);
+
+    // The queue stays too, and then shows that of the new player.
+    app.focus = Focus::Queue;
+    let shown = choose(&mut app, "Speaker two");
+    assert!(shown.contains("Its queue") && !shown.contains("Found"));
+    assert!(app.focus == Focus::Queue);
+
+    // Clicking the Players pane while on the queue keeps the queue on screen.
+    send(&mut app, "Players", CLICK);
+    assert!(app.focus == Focus::Players && app.showing_queue());
+    assert!(screen(&mut app).join("\n").contains("Its queue"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.focus == Focus::Queue);
+
+    // At home with no search results, Tab goes straight from Queue to Players
+    // and keeps the queue visible too.
+    app.music.home();
+    app.results.clear();
+    (app.focus, app.content) = (Focus::Queue, Focus::Music);
+    press(&mut app, KeyCode::Tab);
+    assert!(app.focus == Focus::Players && app.showing_queue());
+    assert!(screen(&mut app).join("\n").contains("Its queue"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.focus == Focus::Queue);
+}

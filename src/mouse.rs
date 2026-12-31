@@ -277,6 +277,9 @@ fn focus(pane: Pane) -> Option<Focus> {
 /// Give a pane the keys.
 fn show(app: &mut App, pane: Pane) {
     let Some(focus) = focus(pane) else { return };
+    if focus == Focus::Players {
+        return app.focus_players();
+    }
     app.focus = focus;
     if matches!(focus, Focus::Music | Focus::Search) {
         app.content = focus;

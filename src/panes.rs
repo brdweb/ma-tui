@@ -66,7 +66,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             crate::details::draw(frame, app, inner);
         }
-    } else if app.focus == Focus::Queue && !side {
+    } else if app.showing_queue() && !side {
         draw_queue(frame, app, columns[1]);
     } else if searching {
         draw_search(frame, app, columns[1]);
@@ -201,7 +201,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
     .split(area);
 
     let at_home = app.music.page.target == Target::Home;
-    let focused = app.focus == Focus::Music && at_home;
+    let focused = app.focus == Focus::Library || (app.focus == Focus::Music && at_home);
     app.mouse.add(parts[0], Spot::Pane(Pane::Library));
     app.mouse.add(parts[1], Spot::Pane(Pane::Players));
     let library = pane(frame, parts[0], palette, "Library", focused);
@@ -530,10 +530,7 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
-    let player = app
-        .players
-        .iter()
-        .find(|p| Some(&p.id) == app.selected_id.as_ref());
+    let player = app.shown_player();
     let state = player.map_or("", |p| p.state.as_str()).to_owned();
     let mut title = match player {
         Some(p) if !p.available => format!("{} (unavailable)", p.name),

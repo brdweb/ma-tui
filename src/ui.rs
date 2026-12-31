@@ -385,13 +385,108 @@ impl App {
         changed
     }
 
+    /// The panes Tab goes through, in order.
+    fn stops(&self) -> Vec<Focus> {
+        if self.layout == crate::config::Layout::Classic {
+            return vec![Focus::Players, Focus::Music, Focus::Queue, Focus::Search];
+        }
+        let at_home = self.music.page.target == crate::music::Target::Home;
+        let searching = self.content == Focus::Search;
+        let mut stops = vec![Focus::Players, Focus::Queue];
+        // With nothing open the browser is the library, which must neither be
+        // there twice nor take the place of the results on the way past.
+        if !(at_home && searching) {
+            stops.insert(1, Focus::Music);
+        }
+        if !self.results.is_empty() {
+            stops.push(Focus::Search);
+        }
+        if !at_home || searching {
+            stops.push(Focus::Library);
+        }
+        stops
+    }
+
+    /// Whether the queue is shown for its own sake, over any page or results.
+    pub fn showing_queue(&self) -> bool {
+        self.focus == Focus::Queue || (self.focus == Focus::Players && self.over_queue)
+    }
+
+    /// Give the players the keys, and leave the rest of the screen as it is.
+    pub(crate) fn focus_players(&mut self) {
+        self.over_queue = self.showing_queue();
+        self.focus = Focus::Players;
+    }
+
+    /// Give the keys back to what is beside the players.
+    fn leave_players(&mut self) {
+        self.focus = if self.showing_queue() {
+            Focus::Queue
+        } else {
+            self.content
+        };
+    }
+
+    /// Keep showing the current queue until the next player's arrives, rather
+    /// than an empty player for the moment that takes.
+    fn leave_queue(&mut self, now: std::time::Instant) {
+        // On the way through several players there is still the first to show.
+        let mut leaving = self.leaving.take().unwrap_or_else(|| Leaving {
+            player: self.selected_id.clone(),
+            queue: self.queue.clone(),
+            queue_id: self.queue_id.clone(),
+            queue_details: self.queue_details.clone(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            elapsed: self.elapsed,
+            duration: self.duration,
+            since: now,
+        });
+        leaving.since = now;
+        self.leaving = leaving.player.is_some().then_some(leaving);
+    }
+
+    /// Stop showing the player before when the new one takes long, as it would
+    /// pass for the new one. Returns whether that changed anything.
+    pub fn expire_leaving(&mut self, now: std::time::Instant) -> bool {
+        const BRIEF: std::time::Duration = std::time::Duration::from_secs(1);
+        let expired = self
+            .leaving
+            .as_ref()
+            .is_some_and(|old| now.saturating_duration_since(old.since) >= BRIEF);
+        if expired {
+            self.leaving = None;
+        }
+        expired
+    }
+
+    /// Exchange what is shown with what the player before showed.
+    fn swap_leaving(&mut self) {
+        use std::mem::swap;
+        if let Some(old) = &mut self.leaving {
+            swap(&mut old.queue, &mut self.queue);
+            swap(&mut old.queue_id, &mut self.queue_id);
+            swap(&mut old.queue_details, &mut self.queue_details);
+            swap(&mut old.title, &mut self.title);
+            swap(&mut old.artist, &mut self.artist);
+            swap(&mut old.elapsed, &mut self.elapsed);
+            swap(&mut old.duration, &mut self.duration);
+        }
+    }
+
+    /// The player that what is drawn belongs to.
+    pub(crate) fn shown_player(&self) -> Option<&PlayerView> {
+        let id = match &self.leaving {
+            Some(old) => old.player.as_ref(),
+            None => self.selected_id.as_ref(),
+        };
+        self.players.iter().find(|p| Some(&p.id) == id)
+    }
+
     /// Why the visualizer has no samples, in terms of the selected speaker.
     /// A remote speaker's audio never reaches this machine.
     fn silence(&self) -> String {
-        let selected = self
-            .players
-            .iter()
-            .find(|p| Some(&p.id) == self.selected_id.as_ref());
+        let selected = self.shown_player();
         let local = selected
             .zip(self.local_endpoint.as_deref())
             .is_some_and(|(p, endpoint)| crate::presentation::matches_endpoint(p, endpoint));
@@ -639,31 +734,16 @@ impl App {
                 Action::None
             }
             KeyCode::Tab | KeyCode::BackTab => {
-                self.focus = if key.code == KeyCode::BackTab {
-                    match self.focus {
-                        Focus::Players => Focus::Search,
-                        Focus::Music => Focus::Players,
-                        Focus::Queue => Focus::Music,
-                        Focus::Search => Focus::Queue,
-                    }
+                let stops = self.stops();
+                let at = stops.iter().position(|stop| *stop == self.focus);
+                let step = if key.code == KeyCode::BackTab {
+                    stops.len() - 1
                 } else {
-                    match self.focus {
-                        Focus::Players => Focus::Music,
-                        Focus::Music => Focus::Queue,
-                        Focus::Queue => Focus::Search,
-                        Focus::Search => Focus::Players,
-                    }
+                    1
                 };
-                // The panes layout has no search pane until there is a search.
-                if self.layout == crate::config::Layout::Panes
-                    && self.focus == Focus::Search
-                    && self.results.is_empty()
-                {
-                    self.focus = if key.code == KeyCode::BackTab {
-                        Focus::Queue
-                    } else {
-                        Focus::Players
-                    };
+                match stops[(at.unwrap_or(0) + step) % stops.len()] {
+                    Focus::Players => self.focus_players(),
+                    focus => self.focus = focus,
                 }
                 // Music and search share the right pane; the queue has its own.
                 if matches!(self.focus, Focus::Music | Focus::Search) {
@@ -679,6 +759,8 @@ impl App {
                         self.content = Focus::Music;
                     }
                     Focus::Music if !self.music.history.is_empty() => self.leave_page(),
+                    Focus::Library => self.focus = self.content,
+                    Focus::Players => self.leave_players(),
                     _ => {}
                 }
                 Action::None
@@ -697,6 +779,10 @@ impl App {
                     Focus::Queue => (&mut self.queue_cursor, self.queue.len()),
                     Focus::Search => (&mut self.search_cursor, self.results.len()),
                     Focus::Music => (&mut self.music.page.cursor, self.music.page.items.len()),
+                    Focus::Library => match self.music.library_mut() {
+                        Some(page) => (&mut page.cursor, page.items.len()),
+                        None => return Action::None,
+                    },
                 };
                 *cursor = if key.code == KeyCode::Home {
                     0
@@ -713,9 +799,17 @@ impl App {
                 };
                 Action::None
             }
+            KeyCode::Enter if self.focus == Focus::Library => {
+                // Opening something else is what closes the page that was open.
+                self.music.home();
+                self.focus = Focus::Music;
+                self.content = Focus::Music;
+                self.key(key)
+            }
             KeyCode::Enter if self.focus == Focus::Players && self.connected => {
                 if let Some(p) = self.players.get(self.player_cursor).filter(|p| p.available) {
                     let id = p.id.clone();
+                    self.leave_queue(std::time::Instant::now());
                     self.selected_id = Some(id.clone());
                     self.queue.clear();
                     self.queue_id.clear();
@@ -726,8 +820,8 @@ impl App {
                     self.elapsed_at = None;
                     self.duration = 0.0;
                     self.forget_queue_error();
-                    self.focus = Focus::Music;
-                    self.content = Focus::Music;
+                    // Another speaker is no reason to show anything else.
+                    self.leave_players();
                     Action::Select(id)
                 } else {
                     Action::None
@@ -917,6 +1011,22 @@ pub enum Focus {
     Music,
     Queue,
     Search,
+    /// The library beside an open page or the search results, in the `panes`
+    /// layout. While neither covers it, it is the page `Music` stands for.
+    Library,
+}
+
+/// What the player before showed.
+pub struct Leaving {
+    player: Option<String>,
+    queue: Vec<TrackView>,
+    queue_id: String,
+    queue_details: serde_json::Value,
+    title: String,
+    artist: String,
+    elapsed: f64,
+    duration: f64,
+    since: std::time::Instant,
 }
 
 /// Seconds within which a position can be that of a track that just started.
@@ -961,6 +1071,8 @@ pub struct App {
     /// Search marks use media URIs, separate from the Music browser's page marks.
     pub search_selection: HashSet<String>,
     pub selected_id: Option<String>,
+    /// What the player before showed, until the new one's queue is there.
+    pub leaving: Option<Leaving>,
     pub title: String,
     pub artist: String,
     pub elapsed: f64,
@@ -981,6 +1093,8 @@ pub struct App {
     pub queue_error: String,
     pub audio_status: String,
     pub focus: Focus,
+    /// Whether the players took the keys from the queue, which stays on screen.
+    pub over_queue: bool,
     pub player_cursor: usize,
     pub queue_cursor: usize,
     pub search_cursor: usize,
@@ -1053,6 +1167,7 @@ impl Default for App {
             results: vec![],
             search_selection: HashSet::new(),
             selected_id: None,
+            leaving: None,
             title: "No player selected".into(),
             artist: "Select a player and press Enter".into(),
             elapsed: 0.0,
@@ -1066,6 +1181,7 @@ impl Default for App {
             queue_error: String::new(),
             audio_status: "Local audio · disabled".into(),
             focus: Focus::Players,
+            over_queue: false,
             player_cursor: 0,
             queue_cursor: 0,
             search_cursor: 0,
@@ -1096,6 +1212,14 @@ impl Default for App {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
+    // Only the drawing sees it. Keys and clicks work on the new player's queue,
+    // so none of them can reach the one before.
+    app.swap_leaving();
+    draw_screen(frame, app);
+    app.swap_leaving();
+}
+
+fn draw_screen(frame: &mut Frame, app: &mut App) {
     let palette = app.palette;
     app.mouse.clear();
     if let Some(settings) = &app.settings {
@@ -1315,6 +1439,7 @@ fn hints(app: &App) -> &'static str {
         Focus::Music if app.music.page.is_ordered_collection() => {
             "Enter open/play menu · P playback menu · H play from here · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"
         }
+        Focus::Library => "Enter open · Up/Down move · Esc back to the page · Tab change pane",
         Focus::Music => {
             "Enter open/play menu · P playback menu · x select track · A selected replace/add menu · a add item or choose queue · N play next · f favourite · i details · Esc back · r reload · / search · Tab change pane"
         }
@@ -1401,7 +1526,7 @@ pub(crate) fn hint_rows(app: &App, width: usize, max_rows: usize) -> Vec<String>
                 "Enter play item · c clear queue",
                 "Delete remove item · Shift-J/K move item",
             ],
-            Focus::Music | Focus::Search => [
+            Focus::Music | Focus::Search | Focus::Library => [
                 "Enter open/play menu · P playback menu",
                 "A replace/add selected · a add item / choose queue",
             ],
@@ -1431,10 +1556,8 @@ fn draw_now_playing(frame: &mut Frame, app: &mut App, area: Rect, strip: u16) {
     app.mouse.add(area, Spot::Player);
     let palette = app.palette;
     let dim = Style::default().fg(palette.secondary);
-    let player = app
-        .players
-        .iter()
-        .find(|p| Some(&p.id) == app.selected_id.as_ref());
+    let player = app.shown_player().cloned();
+    let player = player.as_ref();
     let area = match app.artwork.as_ref().filter(|_| area.height >= 6) {
         Some(art) => {
             // Half blocks carry two pixels a cell whatever its real shape.
@@ -1590,10 +1713,7 @@ fn on_off(value: bool) -> &'static str {
 /// the row reads as state rather than only as buttons.
 fn draw_transport(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
-    let player = app
-        .players
-        .iter()
-        .find(|p| Some(&p.id) == app.selected_id.as_ref());
+    let player = app.shown_player();
     let state = player.map_or("", |p| p.state.as_str());
     let columns = Layout::horizontal([
         Constraint::Length(12),

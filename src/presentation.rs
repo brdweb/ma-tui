@@ -273,6 +273,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
             app.connected = true;
         }
         Update::Queue(id, result) if app.selected_id.as_deref() == Some(id.as_str()) => {
+            app.leaving = None;
             match result {
                 Ok(queue) => {
                     app.forget_queue_error();
@@ -428,6 +429,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
         }
         Update::Offline(error) => {
             app.connected = false;
+            app.leaving = None;
             app.status = format!("Disconnected · data stale · retrying: {error}");
         }
         Update::Playlists { uri, result } => {
