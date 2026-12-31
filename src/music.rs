@@ -1,6 +1,7 @@
 //! Music navigation, kept separate from explicit server actions.
 use crate::{
     api::ApiClient,
+    config::LibraryEntry,
     ui::{Action, App, Focus},
 };
 use anyhow::{anyhow, Result};
@@ -698,8 +699,36 @@ pub struct Browser {
     /// When progress was last re-read, so a playing audiobook's steady stream
     /// of playlog updates cannot turn into a steady stream of requests.
     refreshed: Option<std::time::Instant>,
+    /// Entries the library leaves out.
+    hidden: Vec<LibraryEntry>,
 }
 impl Browser {
+    fn home_page(&self) -> Page {
+        let mut page = Page::default();
+        let mut entries = LibraryEntry::ALL.iter();
+        page.items
+            .retain(|_| entries.next().is_none_or(|e| !self.hidden.contains(e)));
+        page
+    }
+
+    /// Leave entries out of the library, whose cursor stays on the same one if
+    /// that is still there.
+    pub fn hide(&mut self, hidden: &[LibraryEntry]) {
+        if self.hidden == hidden {
+            return;
+        }
+        self.hidden = hidden.to_vec();
+        let items = self.home_page().items;
+        // Before anything is opened the library is the page itself.
+        let Some(page) = self.library_mut() else {
+            return;
+        };
+        let title = page.items.get(page.cursor).map(|item| &item.title);
+        let kept = items.iter().position(|item| Some(&item.title) == title);
+        page.cursor = kept.unwrap_or(page.cursor.min(items.len().saturating_sub(1)));
+        page.items = items;
+    }
+
     /// Whether what is on screen would show a change in listening progress.
     fn shows_progress(&self) -> bool {
         matches!(
@@ -811,7 +840,7 @@ impl Browser {
         self.generation += 1;
         self.error.clear();
         if self.page.target == Target::Home {
-            self.page = Page::default();
+            self.page = self.home_page();
             self.loading = false;
             return Action::None;
         }
@@ -825,7 +854,7 @@ impl Browser {
         self.generation += 1;
         self.loading = false;
         self.error.clear();
-        self.page = self.history.pop().unwrap_or_default();
+        self.page = self.history.pop().unwrap_or_else(|| self.home_page());
     }
     /// The library page, wherever it is: open, or under what was opened.
     pub fn library_mut(&mut self) -> Option<&mut Page> {

@@ -590,3 +590,53 @@ fn a_right_click_opens_the_menu_whatever_a_double_click_does() {
         }
     }
 }
+
+#[test]
+fn q_asks_first_where_that_is_configured() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    let q = KeyCode::Char('q');
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        assert!(press(&mut app, q) == Action::Quit);
+        app.confirm_quit = true;
+        // It must be possible to leave without a server.
+        app.connected = false;
+        for (answer, quits) in [
+            (KeyCode::Char('y'), true),
+            (KeyCode::Enter, true),
+            (KeyCode::Char('n'), false),
+            (KeyCode::Esc, false),
+            (q, false),
+        ] {
+            app.menu = None;
+            assert!(press(&mut app, q) == Action::None && app.menu.is_some());
+            assert!(screen(&mut app).concat().contains("Quit (y)"));
+            assert!((press(&mut app, answer) == Action::Quit) == quits);
+            assert!(quits || app.menu.is_none());
+        }
+        press(&mut app, q);
+        assert!(send(&mut app, "Stay (n)", CLICK) == Some(Action::None) && app.menu.is_none());
+        press(&mut app, q);
+        assert!(send(&mut app, "Quit (y)", CLICK) == Some(Action::Quit));
+        app.menu = None;
+
+        // Only music that plays here ends with it.
+        let warns = |app: &mut App| {
+            press(app, q);
+            let label = app.menu.take().unwrap().entries[0].label.clone();
+            label.contains("stops the music")
+        };
+        app.players[0].state = "playing".into();
+        assert!(!warns(&mut app));
+        app.local_endpoint = Some(app.players[0].id.clone());
+        assert!(warns(&mut app));
+        app.players[0].state = "paused".into();
+        assert!(!warns(&mut app));
+
+        // Ctrl-C does not ask, also while the question is there.
+        press(&mut app, q);
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(app.key(ctrl_c) == Action::Quit);
+    }
+}

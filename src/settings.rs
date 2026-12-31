@@ -1,6 +1,8 @@
 use crate::{
     api::ApiClient,
-    config::{AlbumArt, Config, Layout as Arrangement, Spectrum, StreamFormat, TrackAction},
+    config::{
+        AlbumArt, Config, Layout as Arrangement, LibraryEntry, Spectrum, StreamFormat, TrackAction,
+    },
     mouse::{Mouse, Spot},
     theme::Palette,
     ui::{Action, App},
@@ -35,15 +37,19 @@ pub const ART: usize = 14;
 pub const SPECTRUM: usize = 15;
 pub const HINTS: usize = 16;
 pub const MOUSE: usize = 17;
-pub const SAVE: usize = 18;
-const FIELDS: usize = 19;
+pub const CONFIRM: usize = 18;
+/// The first of the library's entries, which are a field each.
+pub const LIBRARY: usize = 19;
+pub const SAVE: usize = LIBRARY + LibraryEntry::ALL.len();
+const FIELDS: usize = SAVE + 1;
 
 /// Each box and the fields in it.
-const BOXES: [(&str, std::ops::Range<usize>); 4] = [
+const BOXES: [(&str, std::ops::Range<usize>); 5] = [
     ("Connection", SERVER..NAME),
     ("This computer as a speaker", NAME..TRACK),
     ("Playback", TRACK..ARRANGEMENT),
-    ("Appearance", ARRANGEMENT..SAVE),
+    ("Appearance", ARRANGEMENT..LIBRARY),
+    ("Shown in the library", LIBRARY..SAVE),
 ];
 
 const LABELS: [&str; SAVE] = [
@@ -65,6 +71,24 @@ const LABELS: [&str; SAVE] = [
     "Spectrum",
     "Key hints",
     "Mouse",
+    "Ask before quitting",
+    "Continue listening",
+    "Unplayed podcasts",
+    "Recently added",
+    "Recently played",
+    "Playlists",
+    "Albums",
+    "Artists",
+    "Tracks",
+    "Radio",
+    "Podcasts",
+    "Audiobooks",
+    "Favorite tracks",
+    "Favorite albums",
+    "Favorite artists",
+    "Favorite playlists",
+    "Favorite radio",
+    "Browse providers",
 ];
 /// The column the values start in.
 const LABEL: usize = 20;
@@ -81,6 +105,15 @@ pub struct Settings {
     pub devices: Option<Vec<(String, String)>>,
     /// The server there is a login for, which blank credentials keep.
     pub saved: Option<String>,
+}
+
+/// How many columns the library's entries take in a box this wide.
+fn library_columns(width: u16) -> usize {
+    if width >= 100 {
+        4
+    } else {
+        2
+    }
 }
 
 /// The value after or before `value`, going round.
@@ -229,6 +262,16 @@ impl Settings {
             ),
             HINTS => config.key_hints = !config.key_hints,
             MOUSE => config.mouse = !config.mouse,
+            CONFIRM => config.confirm_quit = !config.confirm_quit,
+            LIBRARY..SAVE => {
+                let entry = LibraryEntry::ALL[self.field - LIBRARY];
+                let hidden = &mut config.library_hidden;
+                if hidden.contains(&entry) {
+                    hidden.retain(|one| *one != entry);
+                } else {
+                    hidden.push(entry);
+                }
+            }
             _ => return false,
         }
         true
@@ -372,6 +415,11 @@ impl Settings {
             .into(),
             HINTS => on_off(config.key_hints),
             MOUSE => on_off(config.mouse),
+            CONFIRM => on_off(config.confirm_quit),
+            LIBRARY..SAVE => {
+                let entry = &LibraryEntry::ALL[field - LIBRARY];
+                on_off(!config.library_hidden.contains(entry))
+            }
             _ => String::new(),
         }
     }
@@ -399,6 +447,8 @@ impl Settings {
             SPECTRUM => "The bars that move with the music. Braille is finer. Use blocks if your font has no braille characters.",
             HINTS => "Name the keys at the bottom of the screen.",
             MOUSE => "Click and scroll in MA-TUI. Selecting text then needs Shift.",
+            CONFIRM => "Ask when q is pressed. Ctrl-C always quits at once.",
+            LIBRARY..SAVE => "Whether the library lists this. Nothing is removed from Music Assistant.",
             _ if self.keeps_login() => "Save and return to the player.",
             _ => "Log in to the server, then save. Nothing is saved if the login fails.",
         }
@@ -469,6 +519,40 @@ impl Settings {
         frame.render_widget(Paragraph::new(Line::from(line)).style(base), area);
     }
 
+    /// The library's entries are many and short, so they get a mark instead of
+    /// a value and more than one column.
+    fn draw_entries(&self, frame: &mut Frame, palette: Palette, mouse: &Mouse, area: Rect) {
+        let columns = library_columns(area.width + 2);
+        let rows = LibraryEntry::ALL.len().div_ceil(columns);
+        let parts = Layout::horizontal(vec![Constraint::Fill(1); columns]).split(area);
+        for (index, field) in (LIBRARY..SAVE).enumerate() {
+            let column = parts[index / rows];
+            let cell = Rect {
+                y: column.y + (index % rows) as u16,
+                height: 1,
+                ..column
+            }
+            .intersection(area);
+            let shown = self.value(field) == "on";
+            let style = if self.field == field {
+                Style::default()
+                    .bg(palette.selection)
+                    .fg(palette.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else if shown {
+                Style::default()
+            } else {
+                Style::default().fg(palette.secondary)
+            };
+            mouse.add(cell, Spot::Step(field, true));
+            let mark = if shown { "x" } else { " " };
+            frame.render_widget(
+                Paragraph::new(format!(" [{mark}] {}", LABELS[field])).style(style),
+                cell,
+            );
+        }
+    }
+
     fn draw_box(
         &self,
         frame: &mut Frame,
@@ -480,6 +564,9 @@ impl Settings {
         let (title, fields) = BOXES[index].clone();
         let focused = fields.contains(&self.field);
         let inner = crate::panes::pane(frame, area, palette, title, focused);
+        if fields.start == LIBRARY {
+            return self.draw_entries(frame, palette, mouse, inner);
+        }
         for (row, field) in inner.rows().zip(fields) {
             self.draw_field(frame, palette, mouse, row, field);
         }
@@ -502,20 +589,36 @@ impl Settings {
             );
             return;
         }
-        let height = |index: usize| BOXES[index].1.len() as u16 + 2;
+        let height = |index: usize| {
+            let fields = &BOXES[index].1;
+            let columns = if fields.start == LIBRARY {
+                library_columns(area.width)
+            } else {
+                1
+            };
+            fields.len().div_ceil(columns) as u16 + 2
+        };
+        let library = BOXES.len() - 1;
+        let in_library = BOXES[library].1.contains(&self.field);
+        // What there is to say about those is short.
+        let room = area.height - if in_library { 5 } else { 6 };
         // Side by side if there is room, and otherwise as many boxes below one
         // another as fit, the selected field's among them.
         let wide = area.width >= 100;
-        let total = if wide {
-            (height(0) + height(1)).max(height(2) + height(3))
-        } else {
-            (0..BOXES.len()).map(height).sum()
+        let pairs = (height(0) + height(1)).max(height(2) + height(3));
+        // The library goes below the pairs, or takes their place when it has to.
+        let both = wide && pairs + height(library) <= room;
+        let paired = wide && pairs <= room && (both || !in_library);
+        let total: u16 = match (both, paired) {
+            (true, _) => pairs + height(library),
+            (_, true) => pairs,
+            _ => (0..BOXES.len()).map(height).sum(),
         };
         let [title, boxes, buttons, text, keys] = Layout::vertical([
             Constraint::Length(1),
-            Constraint::Length(total.min(area.height - 6)),
+            Constraint::Length(total.min(room)),
             Constraint::Length(1),
-            Constraint::Min(3),
+            Constraint::Min(if in_library { 2 } else { 3 }),
             Constraint::Length(1),
         ])
         .areas(area);
@@ -531,10 +634,19 @@ impl Settings {
             title,
         );
 
-        let columns: Vec<(Rect, Vec<usize>)> = if wide && total <= boxes.height {
+        let columns: Vec<(Rect, Vec<usize>)> = if paired {
+            let below = Rect {
+                y: boxes.y + pairs,
+                height: boxes.height - pairs,
+                ..boxes
+            };
             let [left, right] =
                 Layout::horizontal([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(boxes);
-            vec![(left, vec![0, 1]), (right, vec![2, 3])]
+            let mut columns = vec![(left, vec![0, 1]), (right, vec![2, 3])];
+            if both {
+                columns.push((below, vec![library]));
+            }
+            columns
         } else {
             let current = BOXES
                 .iter()
@@ -608,6 +720,9 @@ impl Settings {
         );
         let hint = match self.field {
             SERVER..=NAME => "↑/↓ move · Tab next panel · Ctrl-U clear · Ctrl-S save · Esc cancel",
+            LIBRARY..SAVE => {
+                "↑/↓ move · Space show or hide · Tab next panel · Ctrl-S save · Esc cancel"
+            }
             SAVE => "Enter save · Tab next panel · Esc cancel",
             _ => "↑/↓ move · ←/→ change · Tab next panel · Ctrl-S save · Esc cancel",
         };
@@ -815,8 +930,10 @@ pub fn only_display(a: &Config, b: &Config) -> bool {
 pub fn show(app: &mut App, config: &Config) {
     app.spectrum_style = config.spectrum;
     app.key_hints = config.key_hints;
+    app.confirm_quit = config.confirm_quit;
     app.layout = config.layout;
     app.track_action = config.track_action;
+    app.music.hide(&config.library_hidden);
     if app.layout == Arrangement::Classic && app.focus == crate::ui::Focus::Library {
         app.focus = crate::ui::Focus::Music;
     }
@@ -884,6 +1001,11 @@ mod tests {
         assert_eq!(change(|c| c.layout = Arrangement::Panes), (true, true));
         assert_eq!(change(|c| c.volume = 100), (true, true));
         assert_eq!(change(|c| c.remember_volume = true), (true, true));
+        assert_eq!(change(|c| c.confirm_quit = true), (true, true));
+        assert_eq!(
+            change(|c| c.library_hidden = vec![LibraryEntry::Audiobooks]),
+            (true, true)
+        );
         assert_eq!(change(|c| c.track_action = TrackAction::Play), (true, true));
         assert_eq!(change(|c| c.spectrum = Spectrum::Off), (true, true));
         assert_eq!(change(|c| c.album_art = AlbumArt::Off), (true, false));

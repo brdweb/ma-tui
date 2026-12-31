@@ -302,6 +302,24 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Spectrum",
             "Key hints",
             "Mouse",
+            "Ask before quitting",
+            "Continue listening",
+            "Unplayed podcasts",
+            "Recently added",
+            "Recently played",
+            "] Playlists",
+            "] Albums",
+            "] Artists",
+            "] Tracks",
+            "] Radio",
+            "] Podcasts",
+            "] Audiobooks",
+            "Favorite tracks",
+            "Favorite albums",
+            "Favorite artists",
+            "Favorite playlists",
+            "Favorite radio",
+            "Browse providers",
             "[ Save ]",
         ] {
             let shown = screen(&mut app, width, height).join("\n");
@@ -368,16 +386,18 @@ fn choices_change_with_the_arrows_and_the_mouse() {
 
 #[test]
 fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
-    use ma_tui::settings::{ARRANGEMENT, FORMAT, NAME, PASSWORD, SAVE, SERVER, TRACK, USERNAME};
+    use ma_tui::settings::{
+        ARRANGEMENT, FORMAT, LIBRARY, NAME, PASSWORD, SAVE, SERVER, TRACK, USERNAME,
+    };
     let mut app = with_login();
     let mut press = |code| {
         app.key(KeyEvent::new(code, KeyModifiers::NONE));
         app.settings.as_ref().unwrap().field
     };
-    for expected in [NAME, TRACK, ARRANGEMENT, SAVE, SERVER] {
+    for expected in [NAME, TRACK, ARRANGEMENT, LIBRARY, SAVE, SERVER] {
         assert_eq!(press(KeyCode::Tab), expected);
     }
-    for expected in [SAVE, ARRANGEMENT, TRACK, NAME, SERVER] {
+    for expected in [SAVE, LIBRARY, ARRANGEMENT, TRACK, NAME, SERVER] {
         assert_eq!(press(KeyCode::BackTab), expected);
     }
     assert_eq!(press(KeyCode::Down), USERNAME);
@@ -386,8 +406,77 @@ fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
     assert_eq!(press(KeyCode::Tab), NAME);
     assert_eq!(press(KeyCode::Up), NAME - 1);
     assert_eq!(press(KeyCode::BackTab), SAVE);
+    assert_eq!(press(KeyCode::BackTab), LIBRARY);
     assert_eq!(press(KeyCode::BackTab), ARRANGEMENT);
     assert_eq!(press(KeyCode::BackTab), TRACK);
     assert_eq!(press(KeyCode::Up), FORMAT);
     assert_eq!(press(KeyCode::Tab), TRACK);
+}
+
+#[test]
+fn library_entries_can_be_left_out() {
+    use ma_tui::{
+        config::LibraryEntry::{self, *},
+        music::Target,
+        settings::{show, LIBRARY},
+    };
+    let titles = |app: &App| -> Vec<String> {
+        let home = std::iter::once(&app.music.page).chain(&app.music.history);
+        let home = home.into_iter().find(|p| p.target == Target::Home).unwrap();
+        home.items.iter().map(|item| item.title.clone()).collect()
+    };
+    let mut app = with_login();
+    assert_eq!(titles(&app).len(), LibraryEntry::ALL.len());
+    // The third field is "Recently added", and Space goes both ways.
+    app.settings.as_mut().unwrap().field = LIBRARY + 2;
+    let space = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE);
+    let hidden = |app: &App| app.settings.as_ref().unwrap().config.library_hidden.clone();
+    assert!(screen(&mut app, 110, 40)
+        .join("\n")
+        .contains("[x] Recently added"));
+    app.key(space);
+    assert_eq!(hidden(&app), [RecentlyAdded]);
+    assert!(screen(&mut app, 110, 40)
+        .join("\n")
+        .contains("[ ] Recently added"));
+    app.key(space);
+    assert!(hidden(&app).is_empty());
+
+    // The names in the file are those of the entries.
+    let text = "player_id = \"one\"\nlibrary_hidden = [\"recently_added\", \"audiobooks\", \"music_providers\"]";
+    let mut config = Config::parse(text).unwrap();
+    assert!(Config::parse("player_id = \"one\"\nlibrary_hidden = [\"nonsense\"]").is_err());
+    app.settings = None;
+    app.music.page.cursor = 4;
+    show(&mut app, &config);
+    let left = titles(&app);
+    assert_eq!(left.len(), LibraryEntry::ALL.len() - 3);
+    for gone in ["Recently added", "Audiobooks", "Browse music providers"] {
+        assert!(!left.iter().any(|title| title == gone), "{gone}");
+    }
+    assert_eq!(left[app.music.page.cursor], "Playlists");
+
+    // With a page open, which stays, and after reading the library again.
+    app.music
+        .navigate(Target::RecentlyPlayed, "Recently played".into());
+    config.library_hidden = vec![Playlists];
+    show(&mut app, &config);
+    assert_eq!(app.music.page.target, Target::RecentlyPlayed);
+    assert_eq!(titles(&app).len(), LibraryEntry::ALL.len() - 1);
+    app.music.back();
+    app.music.reload();
+    assert!(!titles(&app).contains(&"Playlists".to_owned()));
+
+    // Nothing left is odd, but harmless.
+    config.library_hidden = LibraryEntry::ALL.to_vec();
+    show(&mut app, &config);
+    for layout in [
+        ma_tui::config::Layout::Classic,
+        ma_tui::config::Layout::Panes,
+    ] {
+        app.layout = layout;
+        screen(&mut app, 110, 30);
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    }
 }
