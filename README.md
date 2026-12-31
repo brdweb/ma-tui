@@ -88,7 +88,9 @@ the options. Local means the computer running MA-TUI — over SSH, audio does no
 follow you to the SSH client.
 
 Local startup volume defaults to 50 percent; a saved `volume` setting overrides
-it. Isolated ALSA underruns and a known transient timing-query error can recover
+it. With `remember_volume = true` (**Remember volume** in the settings) the
+speaker starts with the volume it was last set to instead, which is kept in
+`~/.local/state/ma-tui`. Isolated ALSA underruns and a known transient timing-query error can recover
 without reconnecting if output callbacks resume. Repeated errors, stalled
 callbacks or other output stream
 failures trigger up to three delayed recovery attempts, preserving the current
@@ -165,7 +167,7 @@ playback.
 | --- | --- |
 | Tab / Shift-Tab | Cycle players, queue, music and search panes, and in the `panes` layout the library |
 | Up/Down or j/k | Move highlighted row |
-| Enter in players | Select a player without starting playback |
+| Enter in players | Select a player without starting playback (lists this computer first, then others by name, unavailable last) |
 | Space or p | Play/pause selected player's MA queue |
 | < / > | Previous / next queue item (n also moves to the next) |
 | s / m | Stop / mute selected player |
@@ -350,7 +352,8 @@ unplayed-podcast list costs one request per subscribed show, because there is
 no request for it across shows. Music Assistant 2.11 filters each show's
 finished episodes itself; on 2.10.x each show's whole episode list is read and
 filtered here. Output-device changes restart the connection, and runtime
-volume/mute/delay changes are not persisted across restarts.
+mute and delay changes are not persisted across restarts, nor is the volume
+unless `remember_volume` is set.
 
 Album art needs a terminal that draws kitty graphics (kitty, Ghostty) or sixel
 (foot) to look sharp — Alacritty has no image protocol at all — and a multiplexer will generally not forward

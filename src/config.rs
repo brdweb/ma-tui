@@ -63,6 +63,8 @@ pub struct Config {
     pub output_buffer_frames: Option<u32>,
     pub local_playback: bool,
     pub volume: u8,
+    /// Start with the last volume instead, once there is one.
+    pub remember_volume: bool,
     /// Switch to `blocks` if the terminal font has no braille glyphs.
     pub spectrum: Spectrum,
     /// Show album art, where the terminal and the server can both supply it.
@@ -88,6 +90,7 @@ impl Default for Config {
             output_buffer_frames: None,
             local_playback: false,
             volume: 50,
+            remember_volume: false,
             spectrum: Spectrum::default(),
             album_art: AlbumArt::default(),
             layout: Layout::default(),

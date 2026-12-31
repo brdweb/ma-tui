@@ -15,13 +15,17 @@ pub struct Claim {
     _lock: Option<File>,
 }
 
-fn path(dir: &Path, player_id: &str) -> PathBuf {
-    let id: String = player_id
+/// A speaker's id as part of a file name, whatever is in it.
+pub(crate) fn file_name(player_id: &str) -> String {
+    player_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         .take(100)
-        .collect();
-    dir.join(format!("ma-tui-{id}.lock"))
+        .collect()
+}
+
+fn path(dir: &Path, player_id: &str) -> PathBuf {
+    dir.join(format!("ma-tui-{}.lock", file_name(player_id)))
 }
 
 /// `None` when another copy is that speaker. Where there is no telling, because

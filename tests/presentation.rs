@@ -34,10 +34,12 @@ fn stale_queue_cannot_overwrite_new_player_and_highlight_survives_reorder() {
         Update::Players(vec![
             Player {
                 id: "other".into(),
+                name: "First".into(),
                 ..Default::default()
             },
             Player {
                 id: "highlighted".into(),
+                name: "Second".into(),
                 ..Default::default()
             },
         ]),
@@ -650,4 +652,83 @@ fn a_queue_error_goes_with_its_cause() {
     app.key(enter.into());
     assert_eq!(app.selected_id.as_deref(), Some("two"));
     assert_eq!(app.status, "");
+}
+
+#[test]
+fn players_are_listed_in_an_order_of_their_own() {
+    let player = |id: &str, name: &str, available: bool| Player {
+        id: id.into(),
+        name: name.into(),
+        available,
+        ..Default::default()
+    };
+    let mut here = player("wrapped", "Zed's computer", true);
+    here.details = serde_json::json!({"output_protocols": [{"output_protocol_id": "own"}]});
+    let mut listed = vec![
+        player("4", "office", true),
+        player("1", "Attic", false),
+        player("3", "Étage", true),
+        here,
+        player("5", "Patio", true),
+        player("2", "Den", true),
+    ];
+    let mut app = App {
+        local_endpoint: Some("own".into()),
+        ..Default::default()
+    };
+    let names = |app: &App| -> Vec<String> { app.players.iter().map(|p| p.name.clone()).collect() };
+    apply(&mut app, Update::Players(listed.clone()));
+    let order = ["Zed's computer", "Den", "Étage", "office", "Patio", "Attic"];
+    assert_eq!(names(&app), order);
+
+    // However the server lists them, and whatever starts to play.
+    app.player_cursor = 3;
+    listed.reverse();
+    listed[0].state = "playing".into();
+    apply(&mut app, Update::Players(listed.clone()));
+    assert_eq!(names(&app), order);
+
+    // The highlight stays on its player when one before it goes.
+    listed.retain(|p| p.id != "2");
+    apply(&mut app, Update::Players(listed));
+    assert_eq!(app.players[app.player_cursor].name, "office");
+}
+
+#[test]
+fn local_audio_hides_brief_reconnects_and_strips_codec_from_trouble_status() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut app = App {
+        key_hints: false,
+        audio_status: "Local audio · connected · FLAC".into(),
+        status: "Connected".into(),
+        ..Default::default()
+    };
+    assert!(!app.local_audio("Local audio · reconnecting · FLAC".into(), start));
+    assert_eq!(app.audio_status, "Local audio · connected · FLAC");
+    assert!(app.local_audio(
+        "Local audio · reconnecting · FLAC".into(),
+        start + Duration::from_secs(2)
+    ));
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 24)).unwrap();
+    terminal
+        .draw(|frame| ma_tui::ui::draw(frame, &mut app))
+        .unwrap();
+    let rendered: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect();
+    assert!(
+        rendered.contains("Local audio · reconnecting · Connected"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("FLAC"), "{rendered}");
+    assert!(app.local_audio(
+        "Local audio · connected · FLAC".into(),
+        start + Duration::from_secs(3)
+    ));
+    assert!(app.audio_lost.is_none());
 }

@@ -249,6 +249,8 @@ async fn authenticated_session_decodes_on_worker_confirms_commands_and_stops() {
         .await
         .unwrap()
         .unwrap();
+    // What the server set, for a speaker that remembers it.
+    assert_eq!(handle.volume(), 62);
     let mut status = handle.status.clone();
     tokio::time::timeout(Duration::from_secs(3), handle.shutdown())
         .await

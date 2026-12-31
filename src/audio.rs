@@ -186,7 +186,7 @@ use sendspin::protocol::messages::{
 };
 use sendspin::ProtocolClientBuilder;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering},
     mpsc as thread_channel, Arc,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -228,12 +228,18 @@ impl AudioConfig {
 }
 pub struct AudioHandle {
     pub status: watch::Receiver<AudioStatus>,
+    volume: Arc<AtomicU8>,
     cancel: watch::Sender<bool>,
     stop: Arc<AtomicBool>,
     leaving: Arc<AtomicBool>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 impl AudioHandle {
+    /// The volume it plays at, which the server may have changed.
+    pub fn volume(&self) -> u8 {
+        self.volume.load(Ordering::Relaxed)
+    }
+
     /// Shut down and tell the server that this speaker is gone. Without that it
     /// takes the end of the connection for a fault: it keeps what was playing
     /// for minutes, and plays on by itself once the speaker is back.
@@ -733,6 +739,8 @@ where
         muted: config.muted,
         delay: 0,
     };
+    let volume = Arc::new(AtomicU8::new(config.volume));
+    let task_volume = volume.clone();
     let factory = Arc::new(parking_lot::Mutex::new(factory));
     let task_stop = stop.clone();
     let task = runtime.spawn(async move {
@@ -804,6 +812,7 @@ where
                                 epoch: &epoch,
                                 feedback: &mut feedback_rx,
                                 connected: &mut connected,
+                                volume: &task_volume,
                             },
                             &status_tx) => r,
                     };
@@ -908,6 +917,7 @@ where
     });
     Ok(AudioHandle {
         status: status_rx,
+        volume,
         cancel,
         stop,
         leaving,
@@ -922,6 +932,7 @@ struct SessionIo<'a> {
     feedback: &'a mut mpsc::Receiver<(u64, Feedback)>,
     /// Holds the connection once there is one, and ends it when dropped.
     connected: &'a mut Option<Connected>,
+    volume: &'a AtomicU8,
 }
 
 struct Connected {
@@ -958,6 +969,7 @@ async fn session(
         epoch,
         feedback,
         connected,
+        volume,
     } = io;
     let current_names = config.current_names().await;
     let socket = authenticate(
@@ -1068,6 +1080,7 @@ async fn session(
                 }
                 // The library has already limited volume and delay to their ranges.
                 *gain = Gain::from(&*controls.borrow_and_update());
+                volume.store(gain.volume, Ordering::Relaxed);
                 send(Work::Gain(*gain))?;
             }
             event = player.recv() => match event {
