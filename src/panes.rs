@@ -51,7 +51,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Constraint::Length((area.width / 5).clamp(18, 28)),
         Constraint::Min(20),
         Constraint::Length(if side {
-            (area.width / 4).clamp(38, 60)
+            (area.width * 3 / 10).clamp(44, 70)
         } else {
             0
         }),
@@ -300,6 +300,34 @@ fn notice(frame: &mut Frame, area: Rect, palette: Palette, text: &str) {
     );
 }
 
+/// The album of a queued track, or nothing for what has none, like an episode.
+fn queue_album(item: &TrackView) -> &str {
+    match &item.media {
+        Some(media) if media.kind == "track" => &media.album,
+        _ => "",
+    }
+}
+
+/// A title with its artist after it, in `width` columns. When both do not fit,
+/// a long title still leaves the artist two fifths of them.
+fn credited(track: &TrackView, width: usize, palette: Palette) -> Line<'static> {
+    const BETWEEN: &str = " · ";
+    if track.artist.is_empty() {
+        return Line::raw(ui::fit_columns(&track.title, width));
+    }
+    let width = width.saturating_sub(ui::columns(BETWEEN));
+    let artist = ui::columns(&track.artist).min(width * 2 / 5);
+    let title = ui::fit_columns(&track.title, width - artist);
+    let artist = ui::fit_columns(&track.artist, width - ui::columns(&title));
+    Line::from(vec![
+        Span::raw(title),
+        Span::styled(
+            format!("{BETWEEN}{artist}"),
+            Style::default().fg(palette.secondary),
+        ),
+    ])
+}
+
 fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Queue;
@@ -313,8 +341,13 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     let playing = app.queue_details["current_item"]["queue_item_id"]
         .as_str()
         .unwrap_or_default();
-    // Beside the table there is no room for a column of artists.
+    // Beside the table there is no room for a column of artists, so they follow
+    // the titles there.
     let roomy = area.width >= 60;
+    // As in a listing of tracks. Until there is room, albums follow the artists.
+    let albums = area.width >= 90 && app.queue.iter().any(|track| !queue_album(track).is_empty());
+    // What the number, the length and the space around them leave.
+    let room = area.width.saturating_sub(3 + 7 + 2 * 2) as usize;
     let rows = app.queue.iter().enumerate().map(|(index, track)| {
         let current = !playing.is_empty() && track.id == playing;
         let number = if current {
@@ -324,10 +357,22 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
         };
         let mut cells = vec![
             Cell::new(Line::raw(number).alignment(Alignment::Right)),
-            Cell::new(track.title.as_str()),
+            if roomy {
+                Cell::new(track.title.as_str())
+            } else {
+                Cell::new(credited(track, room, palette))
+            },
         ];
         if roomy {
-            cells.push(Cell::new(track.artist.as_str()));
+            let album = queue_album(track);
+            // Without an album there is nothing to take out of the byline.
+            cells.push(Cell::new(match &track.media {
+                Some(media) if albums && !album.is_empty() => media.artist.as_str(),
+                _ => track.artist.as_str(),
+            }));
+            if albums {
+                cells.push(Cell::new(album));
+            }
         }
         cells.push(Cell::new(length(track.duration)));
         let row = Row::new(cells);
@@ -341,6 +386,10 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     let mut widths = vec![Constraint::Length(3), Constraint::Fill(3)];
     if roomy {
         header.push("Artist");
+        widths.push(Constraint::Fill(2));
+    }
+    if albums {
+        header.push("Album");
         widths.push(Constraint::Fill(2));
     }
     header.push("Length");
@@ -590,6 +639,25 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         title.push_str(&format!(" | {sleep}"));
     }
     let mut inner = pane(frame, area, palette, &title, false);
+    let quality = crate::presentation::quality(&app.queue_details, app.selected_id.as_deref());
+    // In the border, where no long title or message takes its place. As much of
+    // it as fits there.
+    let quality = (1..=quality.len())
+        .rev()
+        .map(|parts| quality[..parts].concat())
+        .find(|text| ui::columns(text) + 6 <= area.width as usize);
+    if let Some(quality) = quality {
+        let width = ui::columns(&quality) as u16 + 2;
+        if area.height > 1 {
+            let label = Rect {
+                x: area.right() - width - 2,
+                y: area.bottom() - 1,
+                width,
+                height: 1,
+            };
+            frame.render_widget(Paragraph::new(format!(" {quality} ")).style(dim), label);
+        }
+    }
 
     if let Some(art) = &app.artwork {
         let pixels = app.renderer.draws_pixels();

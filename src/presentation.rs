@@ -4,6 +4,7 @@ use crate::{
     music::{Media, Target},
     ui::{Action, App, PlayerView, Search, TrackView},
 };
+use std::fmt::Write as _;
 
 fn display(text: String) -> String {
     text.chars().filter(|c| !c.is_control()).take(512).collect()
@@ -76,26 +77,13 @@ fn mapped_audio_format(mapping: &serde_json::Value) -> Option<&serde_json::Value
         .filter(|format| audio_codec(format).is_some())
 }
 
-/// A short status for the local speaker, followed only by file information
-/// supplied by the current MA queue item (never by the output stream).
-pub fn local_audio_line(state: &str, queue_details: &serde_json::Value) -> String {
-    use std::fmt::Write;
-
-    let state = state.trim();
-    let state = if !state.is_empty()
-        && state.len() <= 16
-        && state.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
-    {
-        state
-    } else {
-        "unknown"
-    };
-    let mut line = format!("Local audio · {state}");
+/// What the current queue item says about its file.
+fn playing_format(queue_details: &serde_json::Value) -> Option<&serde_json::Value> {
     let current = &queue_details["current_item"];
     let media = &current["media_item"];
     // Streamdetails describes the queued file. A library mapping may describe
     // another version, so never use its quality while streamdetails is present.
-    let format = if let Some(stream) = current.get("streamdetails").filter(|v| v.is_object()) {
+    if let Some(stream) = current.get("streamdetails").filter(|v| v.is_object()) {
         stream
             .get("audio_format")
             .filter(|v| audio_codec(v).is_some())
@@ -123,24 +111,121 @@ pub fn local_audio_line(state: &str, queue_details: &serde_json::Value) -> Strin
                     .pointer("/metadata/audio_format")
                     .filter(|v| audio_codec(v).is_some())
             })
-    };
-    let Some(format) = format else {
-        return line;
-    };
-    let Some(codec) = audio_codec(format) else {
-        return line;
-    };
-
-    line.push_str(" · ");
-    line.extend(codec.bytes().map(|b| b.to_ascii_uppercase() as char));
-    // Numeric limits keep server-supplied metadata sensible and the full line
-    // under 80 visible characters, even when every optional field is present.
-    if let Some(bps) = format["bit_rate"]
-        .as_u64()
-        .filter(|bps| (1_000..=10_000_000).contains(bps))
-    {
-        let _ = write!(line, " {} kbps", (bps + 500) / 1_000);
     }
+}
+
+/// In kbps, which is what Music Assistant sends. Anything too high for that is
+/// in bits per second, as Music Assistant itself takes it.
+fn bit_rate(format: &serde_json::Value) -> Option<u64> {
+    match format["bit_rate"].as_u64()? {
+        kbps @ 1..=10_000 => Some(kbps),
+        bps @ 10_001..=10_000_000 => Some((bps + 500) / 1_000),
+        _ => None,
+    }
+}
+
+/// The quality of the file being played, and what becomes of it on the way to
+/// `player`: the format sent there if that is another one, then what was done
+/// to the sound. Each part can be shown without those after it.
+pub fn quality(queue_details: &serde_json::Value, player: Option<&str>) -> Vec<String> {
+    let Some(source) = playing_format(queue_details).and_then(format_label) else {
+        return Vec::new();
+    };
+    let mut parts = vec![source];
+    let chain = &queue_details["current_item"]["streamdetails"]["audio_processing"];
+    let outputs = chain["outputs"].as_array().map_or(&[][..], Vec::as_slice);
+    // The members of a group can get different things. One output is for all.
+    let output = match outputs {
+        [output] => Some(output),
+        _ => outputs.iter().find(|output| {
+            output["player_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == player && id.is_string()))
+        }),
+    };
+    let Some(output) = output else {
+        return parts;
+    };
+    if let Some(sent) = format_label(&output["output_format"]).filter(|sent| *sent != parts[0]) {
+        parts.push(format!(" → {sent}"));
+    }
+    if output["fidelity"]["bit_perfect"] == true {
+        parts.push(" · bit-perfect".into());
+        return parts;
+    }
+    let done = changes(&chain["queue_processing"], &output["dsp"]);
+    if !done.is_empty() {
+        parts.push(format!(" · {}", done.join(", ")));
+    }
+    parts
+}
+
+/// What Music Assistant did to the sound itself. What the source did is not
+/// its doing.
+fn changes(queue: &serde_json::Value, dsp: &serde_json::Value) -> Vec<String> {
+    let mut done = Vec::new();
+    let mode = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .is_some_and(|mode| !matches!(mode, "disabled" | "source" | "unknown"))
+    };
+    let normalization = &queue["normalization"];
+    if mode(&normalization["mode"]) && normalization["applied_gain_db"].as_f64() != Some(0.0) {
+        done.push("levelled".into());
+    }
+    if dsp["filters"].as_array().is_some_and(|f| !f.is_empty())
+        || dsp["room_correction_name"].is_string()
+        || dsp["loudness_bass_db"].as_f64().is_some_and(|db| db != 0.0)
+    {
+        done.push("DSP".into());
+    }
+    if mode(&queue["crossfade_mode"]) {
+        done.push("crossfade".into());
+    }
+    if let Some(speed) = queue["playback_speed"]
+        .as_f64()
+        .filter(|speed| *speed != 1.0 && (0.1..=10.0).contains(speed))
+    {
+        done.push(format!("{speed:.2}").trim_end_matches('0').to_owned() + "×");
+    }
+    done
+}
+
+/// A format such as `FLAC 96 kHz 24-bit` or `MP3 320 kbps 44.1 kHz`.
+fn format_label(format: &serde_json::Value) -> Option<String> {
+    const LOSSLESS: [&str; 9] = [
+        "FLAC", "ALAC", "WAV", "AIFF", "AIF", "APE", "WAVPACK", "TAK", "PCM",
+    ];
+    let mut codec = audio_codec(format)?.to_ascii_uppercase();
+    // Such as s16le: the bit depth follows anyway.
+    if codec.starts_with("PCM_")
+        || (codec.len() == 5 && codec.ends_with(['E']) && codec.starts_with(['S', 'F']))
+    {
+        codec = "PCM".into();
+    }
+    let lossless =
+        LOSSLESS.contains(&codec.as_str()) || ["DSD", "DSF"].iter().any(|p| codec.starts_with(p));
+    let mut line = codec;
+    // A bit rate says little about a lossless file, and lossy ones have no bit
+    // depth, though the server gives them one.
+    if let Some(kbps) = bit_rate(format).filter(|_| !lossless) {
+        let _ = write!(line, " {kbps} kbps");
+    }
+    write_sample_rate(&mut line, format);
+    if lossless {
+        write_bit_depth(&mut line, format);
+    }
+    match format["channels"].as_u64() {
+        Some(1) => line.push_str(" mono"),
+        Some(channels @ 3..=8) => {
+            let _ = write!(line, " {channels}ch");
+        }
+        _ => {}
+    }
+    Some(line)
+}
+
+fn write_sample_rate(line: &mut String, format: &serde_json::Value) {
     if let Some(rate) = format["sample_rate"]
         .as_u64()
         .filter(|rate| (8_000..=384_000).contains(rate))
@@ -151,12 +236,46 @@ pub fn local_audio_line(state: &str, queue_details: &serde_json::Value) -> Strin
             let _ = write!(line, " {}.{} kHz", rate / 1_000, (rate % 1_000) / 100);
         }
     }
+}
+
+fn write_bit_depth(line: &mut String, format: &serde_json::Value) {
     if let Some(depth) = format["bit_depth"]
         .as_u64()
         .filter(|depth| (8..=64).contains(depth))
     {
         let _ = write!(line, " {depth}-bit");
     }
+}
+
+/// A short status for the local speaker, followed only by file information
+/// supplied by the current MA queue item (never by the output stream).
+pub fn local_audio_line(state: &str, queue_details: &serde_json::Value) -> String {
+    let state = state.trim();
+    let state = if !state.is_empty()
+        && state.len() <= 16
+        && state.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    {
+        state
+    } else {
+        "unknown"
+    };
+    let mut line = format!("Local audio · {state}");
+    let Some(format) = playing_format(queue_details) else {
+        return line;
+    };
+    let Some(codec) = audio_codec(format) else {
+        return line;
+    };
+
+    line.push_str(" · ");
+    line.extend(codec.bytes().map(|b| b.to_ascii_uppercase() as char));
+    // Numeric limits keep server-supplied metadata sensible and the full line
+    // under 80 visible characters, even when every optional field is present.
+    if let Some(kbps) = bit_rate(format) {
+        let _ = write!(line, " {kbps} kbps");
+    }
+    write_sample_rate(&mut line, format);
+    write_bit_depth(&mut line, format);
     match format["channels"].as_u64() {
         Some(1) => line.push_str(" mono"),
         Some(2) => line.push_str(" stereo"),
