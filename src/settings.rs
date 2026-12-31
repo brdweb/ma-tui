@@ -1083,6 +1083,9 @@ pub fn show(app: &mut App, config: &Config) {
     app.spectrum_style = config.spectrum;
     app.key_hints = config.key_hints;
     app.confirm_quit = config.confirm_quit;
+    if app.layout != config.layout {
+        app.narrowing = false;
+    }
     app.layout = config.layout;
     app.track_action = config.track_action;
     app.music.hide(&config.library_hidden);

@@ -10,25 +10,6 @@ fn display(text: String) -> String {
     text.chars().filter(|c| !c.is_control()).take(512).collect()
 }
 
-/// Lower case and without the accents of the Latin alphabets, so that names
-/// sort consistently.
-fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'à'..='å' => 'a',
-            'ç' => 'c',
-            'è'..='ë' => 'e',
-            'ì'..='ï' => 'i',
-            'ñ' => 'n',
-            'ò'..='ö' | 'ø' => 'o',
-            'ù'..='ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            c => c,
-        })
-        .collect()
-}
-
 fn codec_label(raw: &str) -> Option<&str> {
     if raw.len() > 32 {
         return None;
@@ -422,7 +403,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
             // not part of the order, or rows would move under the pointer.
             let own = app.local_endpoint.as_deref().unwrap_or_default();
             app.players.sort_by_cached_key(|p| {
-                let name = fold(&p.name);
+                let name = crate::filter::fold(&p.name);
                 (!matches_endpoint(p, own), !p.available, name, p.id.clone())
             });
             app.player_cursor = cursor_id
@@ -509,6 +490,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                         Search::Idle
                     };
                     app.search_cursor = 0;
+                    app.result_filter.clear();
                     app.status = format!(
                         "Search complete · {} results (up to 50 per type)",
                         app.results.len()
@@ -516,6 +498,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 }
                 Err(error) => {
                     app.results.clear();
+                    app.result_filter.clear();
                     app.search = Search::Failed(error.clone());
                     app.status = error;
                 }

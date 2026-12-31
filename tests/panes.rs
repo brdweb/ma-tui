@@ -586,3 +586,172 @@ fn the_seek_bar_is_braille_unless_the_font_has_none() {
         assert!(played > 10 && (played * 3).abs_diff(rest) <= 4, "{line}");
     }
 }
+
+fn typed(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, KeyCode::Char(c));
+    }
+}
+
+#[test]
+fn a_filter_narrows_the_open_page_without_changing_what_acts_on_it() {
+    let mut app = app();
+    let mut items: Vec<_> = (0..30).map(track).collect();
+    items[12].title = "Déjà Vu".into();
+    items[20].title = "Deja again".into();
+    open(&mut app, items);
+    app.focus = Focus::Music;
+    screen(&mut app, 120, 30);
+    app.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    assert!(app.narrowing, "Ctrl-F starts filtering");
+    typed(&mut app, "deja");
+    let rows = screen(&mut app, 120, 30);
+    let text = rows.concat();
+    assert!(
+        text.contains("2 of 30") && text.contains("Filter: deja▏ ✕"),
+        "{}",
+        rows.join("\n")
+    );
+    assert!(text.contains("Déjà Vu") && text.contains("Deja again") && !text.contains("Song 1 "));
+    // Its number is still that of its place in the whole.
+    assert!(rows[row(&rows, "Déjà Vu")].contains("13"));
+
+    // The cursor is on what is shown, also while typing, and never between.
+    assert_eq!(app.music.page.cursor, 12);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.music.page.cursor, 20);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.music.page.cursor, 20);
+    press(&mut app, KeyCode::Home);
+    assert_eq!(app.music.page.cursor, 12);
+
+    // Enter keeps it and gives the keys back, which act on the row shown.
+    assert!(press(&mut app, KeyCode::Enter) == Action::None && !app.narrowing);
+    press(&mut app, KeyCode::Char('x'));
+    assert!(app
+        .music
+        .page
+        .selected
+        .contains(&app.music.page.items[12].uri));
+    // Another page has its own, and the way back leads to this one.
+    let _ = app.music.navigate(Target::RecentlyAdded, "Other".into());
+    assert!(app.filter(Focus::Music).is_empty());
+    app.music.back();
+    assert_eq!(app.filter(Focus::Music), "deja");
+
+    // Esc clears the filter first and only then leaves the page.
+    let depth = app.music.history.len();
+    press(&mut app, KeyCode::Esc);
+    assert!(app.filter(Focus::Music).is_empty() && app.music.history.len() == depth);
+    assert_eq!(app.music.page.cursor, 12);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.music.history.len(), depth - 1);
+}
+
+#[test]
+fn a_filtered_queue_removes_the_item_shown_and_nothing_where_none_is() {
+    let mut app = app();
+    app.connected = true;
+    app.queue_id = "queue".into();
+    app.queue = (0..40)
+        .map(|n| TrackView {
+            id: format!("id{n}"),
+            title: format!("Title {n}"),
+            artist: if n % 10 == 7 { "Björk" } else { "Other" }.into(),
+            ..Default::default()
+        })
+        .collect();
+    app.focus = Focus::Queue;
+    press(&mut app, KeyCode::F(5));
+    app.paste("bjork title");
+    press(&mut app, KeyCode::Enter);
+    let rows = screen(&mut app, 120, 30);
+    assert!(
+        rows.concat().contains("Queue · 4 of 40"),
+        "{}",
+        rows.join("\n")
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.queue_cursor, 17);
+    let removes = |action, id: &str| {
+        matches!(action, Action::Command(ma_tui::controls::Command::Queue { name: "delete_item", args, .. })
+            if args == json!({"item_id_or_index": id}))
+    };
+    assert!(removes(press(&mut app, KeyCode::Delete), "id17"));
+    // The server answers with a queue that lacks it.
+    app.queue.remove(17);
+    screen(&mut app, 120, 30);
+    assert_eq!(app.queue[app.queue_cursor].id, "id27");
+
+    // Nothing left to act on: the hidden row under the cursor is safe.
+    press(&mut app, KeyCode::F(5));
+    typed(&mut app, "zzz");
+    press(&mut app, KeyCode::Enter);
+    row(&screen(&mut app, 120, 30), "Nothing matches the filter");
+    for code in [
+        KeyCode::Delete,
+        KeyCode::Enter,
+        KeyCode::Char('J'),
+        KeyCode::Char('P'),
+    ] {
+        assert!(press(&mut app, code) == Action::None);
+        assert!(app.menu.is_none());
+    }
+    press(&mut app, KeyCode::Esc);
+    assert!(removes(press(&mut app, KeyCode::Delete), "id27"));
+}
+
+#[test]
+fn a_filter_narrows_the_search_results() {
+    let mut app = app();
+    let result = |kind: &str, name: &str| TrackView {
+        title: name.into(),
+        media: Some(Media::parse(
+            &json!({"name": name, "item_id": name, "provider": "library",
+                "uri": format!("library://{kind}/{name}")}),
+            kind,
+        )),
+        ..Default::default()
+    };
+    app.results = vec![
+        result("track", "Red"),
+        result("track", "Blue"),
+        result("artist", "Green"),
+        result("album", "Dark blue"),
+    ];
+    (app.focus, app.content) = (Focus::Search, Focus::Search);
+    press(&mut app, KeyCode::F(5));
+    typed(&mut app, "blue");
+    let text = screen(&mut app, 120, 30).concat();
+    assert!(text.contains("Results · 2 of 4"), "{text}");
+    assert!(!text.contains("Red") && !text.contains("Green"));
+    assert_eq!(app.search_cursor, 1);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.search_cursor, 3);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.search_cursor, 1);
+    typed(&mut app, "x");
+    row(&screen(&mut app, 120, 30), "Nothing matches the filter");
+    press(&mut app, KeyCode::Esc);
+    let text = screen(&mut app, 120, 30).concat();
+    assert!(text.contains("Results · 4") && text.contains("Green"));
+}
+
+#[test]
+fn a_filter_is_drawn_at_every_size() {
+    for (width, height) in [(20, 8), (50, 16), (80, 24), (110, 30), (150, 20), (280, 70)] {
+        let mut app = app();
+        open(&mut app, (0..9).map(track).collect());
+        for focus in [Focus::Music, Focus::Queue] {
+            app.focus = focus;
+            press(&mut app, KeyCode::F(5));
+            typed(
+                &mut app,
+                "a long filter that is wider than most of the panes ééé 世界",
+            );
+            screen(&mut app, width, height);
+            press(&mut app, KeyCode::Enter);
+            screen(&mut app, width, height);
+        }
+    }
+}
