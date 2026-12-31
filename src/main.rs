@@ -48,6 +48,7 @@ fn start_speaker(
             player_name: config.player_name.clone(),
             device_id: config.device_id.clone(),
             output_buffer_frames: config.output_buffer_frames,
+            stream_format: config.stream_format,
             volume: config
                 .remember_volume
                 .then(|| ma_tui::volume::load(&config.player_id))

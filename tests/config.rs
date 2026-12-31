@@ -94,3 +94,34 @@ fn album_art_kitty_round_trips() {
         config::AlbumArt::Kitty
     );
 }
+
+#[test]
+fn track_action_opens_the_menu_unless_set() {
+    use config::TrackAction;
+    let parse = |text: &str| config::Config::parse(&format!("player_id = 'test'\n{text}"));
+    assert_eq!(parse("").unwrap().track_action, TrackAction::Menu);
+    for (name, action) in [
+        ("menu", TrackAction::Menu),
+        ("play", TrackAction::Play),
+        ("play_from_here", TrackAction::PlayFromHere),
+        ("play_next", TrackAction::PlayNext),
+        ("add_to_queue", TrackAction::AddToQueue),
+    ] {
+        let cfg = parse(&format!("track_action = '{name}'")).unwrap();
+        assert_eq!(cfg.track_action, action);
+        let saved = toml::to_string_pretty(&cfg).unwrap();
+        assert_eq!(config::Config::parse(&saved).unwrap().track_action, action);
+    }
+    assert!(parse("track_action = 'other'").is_err());
+}
+
+#[test]
+fn spectrum_off_round_trips() {
+    let cfg = config::Config::parse("player_id = 'test'\nspectrum = 'off'").unwrap();
+    assert_eq!(cfg.spectrum, config::Spectrum::Off);
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    assert_eq!(
+        config::Config::parse(&saved).unwrap().spectrum,
+        config::Spectrum::Off
+    );
+}

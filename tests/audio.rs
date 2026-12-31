@@ -1,6 +1,9 @@
 // Offline fixtures only: no Music Assistant server or physical audio is used.
 #[path = "../src/audio.rs"]
 mod audio;
+#[allow(dead_code)]
+#[path = "../src/config.rs"]
+mod config;
 
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
@@ -160,6 +163,7 @@ fn config(base: String) -> audio::AudioConfig {
         player_name: "Fixture".into(),
         device_id: None,
         output_buffer_frames: None,
+        stream_format: Default::default(),
         volume: 37,
         muted: true,
         schema: None,
@@ -282,6 +286,31 @@ fn advertised_formats_are_pcm_first_and_device_compatible() {
         .filter(|f| f.codec == "opus")
         .all(|f| f.sample_rate == 48000 && f.bit_depth == 16));
     assert!(audio::formats_for_ranges(&[(8, 48000, 48000)]).is_empty());
+}
+
+#[test]
+fn the_wanted_format_comes_first_and_the_others_stay() {
+    use config::{Config, StreamFormat};
+    let all = audio::formats_for_ranges(&[(2, 44100, 96000), (1, 44100, 96000)]);
+    for (name, wanted, codec, bit_depth) in [
+        ("pcm16", StreamFormat::Pcm16, "pcm", 16),
+        ("pcm24", StreamFormat::Pcm24, "pcm", 24),
+        ("flac", StreamFormat::Flac, "flac", 24),
+        ("opus", StreamFormat::Opus, "opus", 16),
+    ] {
+        let text = format!("player_id = 'test'\nstream_format = '{name}'\n");
+        assert_eq!(Config::parse(&text).unwrap().stream_format, wanted);
+        let mut formats = all.clone();
+        audio::prefer(&mut formats, wanted);
+        let first = &formats[0];
+        assert_eq!((first.codec.as_str(), first.bit_depth), (codec, bit_depth));
+        assert_eq!((first.sample_rate, first.channels), (48000, 2));
+        assert_eq!(formats.len(), all.len());
+        assert!(all.iter().all(|format| formats
+            .iter()
+            .any(|kept| format!("{kept:?}") == format!("{format:?}"))));
+    }
+    assert_eq!(Config::default().stream_format, StreamFormat::Pcm16);
 }
 #[tokio::test]
 async fn explicit_missing_device_fails_without_connecting_or_falling_back() {

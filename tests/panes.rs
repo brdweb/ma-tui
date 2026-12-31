@@ -465,3 +465,22 @@ fn a_search_says_that_it_runs_and_when_it_finds_nothing() {
     let rows = screen(&mut app, 120, 30);
     assert!(!rows.iter().any(|row| row.contains("Searching")));
 }
+
+#[test]
+fn the_spectrum_can_be_turned_off() {
+    use ma_tui::config::Spectrum;
+    let analyzer = ma_tui::visualizer::Analyzer::new();
+    for layout in [Layout::Panes, Layout::Classic] {
+        let mut app = app();
+        app.layout = layout;
+        app.spectrum = Some(analyzer.clone());
+        assert!(app.shows_spectrum());
+        app.spectrum_style = Spectrum::Off;
+        assert!(!app.shows_spectrum());
+        let without = screen(&mut app, 130, 40);
+        // Nothing keeps the screen redrawing either.
+        assert!(!app.animating);
+        app.spectrum = None;
+        assert_eq!(screen(&mut app, 130, 40), without);
+    }
+}

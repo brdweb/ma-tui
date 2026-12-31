@@ -1213,6 +1213,33 @@ fn whole(id: &str, provider: &str) -> Value {
     json!({"item_id":id,"provider_instance_id_or_domain":provider,"limit":0})
 }
 
+/// Do what the configuration says with an item that plays rather than opens.
+pub fn activate(app: &mut App, media: &Media) -> Action {
+    use crate::config::TrackAction;
+    if app.track_action == TrackAction::Menu {
+        return choose(app, media);
+    }
+    if !queue_player_available(app) {
+        app.status = "Select an available speaker first".into();
+        return Action::None;
+    }
+    if !media.available || !media.playable {
+        app.status = "This item is not available for playback".into();
+        return Action::None;
+    }
+    let uri = media.uri.clone();
+    match app.track_action {
+        TrackAction::PlayNext => Action::PlayNext(uri),
+        TrackAction::AddToQueue => Action::Enqueue(uri),
+        // Search results say nothing about what should follow them.
+        TrackAction::PlayFromHere if app.focus == Focus::Music => {
+            let from = app.music.page.play_from(media);
+            from.unwrap_or(Action::Play(uri))
+        }
+        _ => Action::Play(uri),
+    }
+}
+
 pub fn choose(app: &mut App, media: &Media) -> Action {
     let player = app
         .players
@@ -1781,8 +1808,9 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Action> {
                 if let Some(target) = media.open.clone() {
                     return Some(app.music.open(target, &media));
                 }
+                return Some(activate(app, &media));
             }
-            if matches!(key.code, KeyCode::Enter | KeyCode::Char('P')) {
+            if key.code == KeyCode::Char('P') {
                 return Some(choose(app, &media));
             }
             if !queue_player_available(app) {

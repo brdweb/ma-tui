@@ -12,6 +12,8 @@ pub enum Spectrum {
     Braille,
     /// Eighth-height blocks: coarser, but drawn with characters every font has.
     Blocks,
+    /// Not at all, which leaves its room to the player and redraws less.
+    Off,
 }
 
 /// How the screen is arranged.
@@ -24,6 +26,37 @@ pub enum Layout {
     /// Bordered panes: a library sidebar, one table with a line per item, and
     /// a play bar at the bottom.
     Panes,
+}
+
+/// What Enter and a double-click do with something that plays rather than opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackAction {
+    /// Ask, with everything that can be done with it.
+    #[default]
+    Menu,
+    /// Replace the queue with it.
+    Play,
+    /// In an album or playlist, replace the queue with it and all that follows.
+    /// Anywhere else, `Play`.
+    PlayFromHere,
+    PlayNext,
+    AddToQueue,
+}
+
+/// What this computer asks the server to send it, where it has the choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StreamFormat {
+    /// Uncompressed, 16-bit first.
+    #[default]
+    Pcm16,
+    /// Uncompressed, 24-bit first.
+    Pcm24,
+    /// Losslessly compressed, 24-bit first.
+    Flac,
+    /// Lossy, for a slow network.
+    Opus,
 }
 
 /// How album art is drawn.
@@ -62,6 +95,7 @@ pub struct Config {
     /// Requested output frames per channel; omitted to use the backend default.
     pub output_buffer_frames: Option<u32>,
     pub local_playback: bool,
+    pub stream_format: StreamFormat,
     pub volume: u8,
     /// Start with the last volume instead, once there is one.
     pub remember_volume: bool,
@@ -74,6 +108,7 @@ pub struct Config {
     pub key_hints: bool,
     /// Take clicks and the wheel. Selecting text then needs Shift held.
     pub mouse: bool,
+    pub track_action: TrackAction,
     /// Expose playback to desktop media keys and bars over D-Bus.
     pub mpris: bool,
     /// Show a desktop notification when the playing track changes.
@@ -89,6 +124,7 @@ impl Default for Config {
             device_id: None,
             output_buffer_frames: None,
             local_playback: false,
+            stream_format: StreamFormat::default(),
             volume: 50,
             remember_volume: false,
             spectrum: Spectrum::default(),
@@ -96,6 +132,7 @@ impl Default for Config {
             layout: Layout::default(),
             key_hints: true,
             mouse: false,
+            track_action: TrackAction::default(),
             mpris: true,
             notifications: false,
         }

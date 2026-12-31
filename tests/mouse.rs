@@ -484,3 +484,109 @@ fn a_track_leads_to_its_album_and_artists_from_every_menu() {
         assert!(app.menu.is_none());
     }
 }
+
+fn found(app: &mut App) {
+    app.results = ["track", "album", "artist"]
+        .into_iter()
+        .flat_map(|kind| {
+            (0..2).map(move |index| {
+                let title = format!("{kind} {index:02}");
+                let uri = format!("library://{kind}/{index}");
+                let media = Media::parse(
+                    &json!({"name": title, "item_id": index.to_string(),
+                        "provider": "library", "uri": uri}),
+                    kind,
+                );
+                TrackView {
+                    title,
+                    uri,
+                    media: Some(media),
+                    ..Default::default()
+                }
+            })
+        })
+        .collect();
+    app.focus = Focus::Search;
+    app.content = Focus::Search;
+    app.search_cursor = 0;
+}
+
+#[test]
+fn a_double_click_and_enter_do_what_is_configured() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ma_tui::config::TrackAction;
+    let mut app = app(Layout::Panes);
+    let track = |index: usize| {
+        Media::parse(
+            &json!({"name": format!("Song {index}"), "item_id": index.to_string(),
+                "provider": "library", "uri": format!("library://track/{index}")}),
+            "track",
+        )
+    };
+    let album = Media::parse(
+        &json!({"name": "Album", "item_id": "7", "provider": "library",
+            "uri": "library://album/7"}),
+        "album",
+    );
+    let _ = app.music.open(album.open.clone().unwrap(), &album);
+    let generation = app.music.generation;
+    app.music
+        .apply(generation, Ok(((0..4).map(track).collect(), None)));
+    let enter = |app: &mut App| app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let uri = || String::from("library://track/2");
+    for (configured, expected) in [
+        (TrackAction::Play, Action::Play(uri())),
+        (
+            TrackAction::PlayFromHere,
+            Action::PlayFrom {
+                collection: "library://album/7".into(),
+                start: uri(),
+            },
+        ),
+        (TrackAction::PlayNext, Action::PlayNext(uri())),
+        (TrackAction::AddToQueue, Action::Enqueue(uri())),
+    ] {
+        app.track_action = configured;
+        app.mouse.clicked = None;
+        assert!(send(&mut app, "Song 2", CLICK) == Some(Action::None));
+        assert!(send(&mut app, "Song 2", CLICK) == Some(expected.clone()));
+        // The third click of a triple-click does not do it again.
+        assert!(send(&mut app, "Song 2", CLICK) == Some(Action::None));
+        // Nor does a click on the selected row some time later.
+        let (_, _, at) = app.mouse.clicked.as_mut().unwrap();
+        *at -= std::time::Duration::from_secs(1);
+        assert!(send(&mut app, "Song 2", CLICK) == Some(Action::None));
+        assert!(enter(&mut app) == expected);
+        assert!(app.menu.is_none());
+    }
+    // The menu stays one step away.
+    send(&mut app, "Song 2", RIGHT);
+    assert!(app.menu.take().is_some());
+
+    // Outside an album or playlist nothing says what comes next.
+    app.track_action = TrackAction::PlayFromHere;
+    found(&mut app);
+    assert!(enter(&mut app) == Action::Play("library://track/0".into()));
+    app.players.clear();
+    assert!(enter(&mut app) == Action::None);
+    assert_eq!(app.status, "Select an available speaker first");
+}
+
+#[test]
+fn a_right_click_opens_the_menu_whatever_a_double_click_does() {
+    use ma_tui::config::TrackAction;
+    for (layout, rows) in [
+        (Layout::Classic, &["track 01", "album 01", "artist 01"][..]),
+        (Layout::Panes, &["track 01", "album 01", "artist 01"][..]),
+    ] {
+        for configured in [TrackAction::Menu, TrackAction::PlayFromHere] {
+            let mut app = app(layout);
+            app.track_action = configured;
+            found(&mut app);
+            for row in rows {
+                assert!(send(&mut app, row, RIGHT) == Some(Action::None));
+                assert!(app.menu.take().is_some(), "{row}");
+            }
+        }
+    }
+}

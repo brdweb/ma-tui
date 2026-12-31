@@ -5,6 +5,7 @@ use crate::ui::{Action, App, Focus};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 /// Rows one turn of the wheel moves.
 const WHEEL: usize = 3;
@@ -45,7 +46,12 @@ pub struct Mouse {
     /// The first row shown of each pane. A list that forgot it would jump
     /// under the pointer when a click moves its cursor.
     offsets: [Cell<usize>; 7],
+    /// The row clicked last, and when. A second click soon enough plays it.
+    pub clicked: Option<(Pane, usize, Instant)>,
 }
+
+/// How far apart the clicks of a double-click may be.
+const DOUBLE: Duration = Duration::from_millis(400);
 
 impl Default for Mouse {
     fn default() -> Self {
@@ -59,6 +65,7 @@ impl Mouse {
             enabled,
             spots: RefCell::default(),
             offsets: Default::default(),
+            clicked: None,
         }
     }
 
@@ -248,11 +255,17 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
             // Elsewhere the first click selects and the next one opens.
             let go = pane == Pane::Library
                 || (pane == Pane::Players && app.layout == crate::config::Layout::Panes);
-            Some(if go || again {
-                press(app, KeyCode::Enter)
-            } else {
-                Action::None
-            })
+            // What plays may replace the queue, so a stray click on the row
+            // that happens to be selected must not do it.
+            let now = Instant::now();
+            let double = app.mouse.clicked.take().is_some_and(|(p, i, at)| {
+                (p, i) == (pane, index) && now.duration_since(at) <= DOUBLE
+            });
+            if go || (again && (double || !plays(app, pane))) {
+                return Some(press(app, KeyCode::Enter));
+            }
+            app.mouse.clicked = Some((pane, index, now));
+            Some(Action::None)
         }
         Spot::Pane(pane) => {
             // The library only has the keys while it is the open page.
@@ -276,6 +289,19 @@ fn click(app: &mut App, hit: Option<(Rect, Spot)>, column: u16) -> Option<Action
         }
         Spot::Player | Spot::Setting(_) | Spot::Step(..) => None,
     }
+}
+
+/// Whether the selected row is something to play rather than to open.
+fn plays(app: &App, pane: Pane) -> bool {
+    let media = match pane {
+        Pane::Music => app.music.page.items.get(app.music.page.cursor),
+        Pane::Search => app
+            .results
+            .get(app.search_cursor)
+            .and_then(|track| track.media.as_ref()),
+        _ => None,
+    };
+    media.is_some_and(|media| media.open.is_none())
 }
 
 /// Stop typing a search or a filter, as Esc does.

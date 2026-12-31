@@ -13,6 +13,7 @@
 //! the device and its recovery, so state is confirmed only once it has applied.
 //! Do not enable upstream Sendspin payload logging when installing a logger;
 //! all errors/status emitted by this module are intentionally sanitized.
+use crate::config::StreamFormat;
 use anyhow::{bail, Result};
 use base64::Engine;
 use sendspin::audio::decode::{Decoder, FlacDecoder, OpusDecoder, PcmDecoder, PcmEndian};
@@ -204,6 +205,7 @@ pub struct AudioConfig {
     pub player_name: String,
     pub device_id: Option<String>,
     pub output_buffer_frames: Option<u32>,
+    pub stream_format: StreamFormat,
     pub volume: u8,
     pub muted: bool,
     /// The server's API schema, 0 until it is known. Without it the server is
@@ -1169,8 +1171,11 @@ pub fn start(config: AudioConfig, spectrum: Option<Arc<dyn SampleSink>>) -> Resu
     }
     let device_id = config.device_id.clone();
     let buffer_frames = config.output_buffer_frames;
+    let preferred = config.stream_format;
     start_with_output(config, move || {
-        DeviceOutput::new(device_id.as_deref(), spectrum.clone(), buffer_frames)
+        let mut output = DeviceOutput::new(device_id.as_deref(), spectrum.clone(), buffer_frames)?;
+        prefer(&mut output.formats, preferred);
+        Ok(output)
     })
 }
 
@@ -1205,6 +1210,19 @@ pub(crate) fn formats_for_ranges(ranges: &[(u16, u32, u32)]) -> Vec<AudioFormatS
         }
     }
     result
+}
+
+/// Put the formats that are wanted first. The server picks by this order, and
+/// can still fall back to the others.
+pub(crate) fn prefer(formats: &mut [AudioFormatSpec], wanted: StreamFormat) {
+    let (codec, bit_depth) = match wanted {
+        StreamFormat::Pcm16 => ("pcm", 16),
+        StreamFormat::Pcm24 => ("pcm", 24),
+        StreamFormat::Flac => ("flac", 24),
+        StreamFormat::Opus => ("opus", 16),
+    };
+    // Equal ones stay in their order, which has the usual rates first.
+    formats.sort_by_key(|format| (format.codec != codec, format.bit_depth != bit_depth));
 }
 
 #[derive(Default)]
