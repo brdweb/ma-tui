@@ -188,6 +188,9 @@ pub struct Config {
     pub notifications: bool,
     /// Show audio file format and DSP signal path in the player.
     pub audio_details: bool,
+    /// Custom keyboard shortcuts, only storing keys that differ from defaults.
+    #[serde(default, skip_serializing_if = "crate::keys::Keymap::is_default")]
+    pub keys: crate::keys::Keymap,
 }
 
 impl Default for Config {
@@ -218,6 +221,7 @@ impl Default for Config {
             mpris: true,
             notifications: false,
             audio_details: true,
+            keys: crate::keys::Keymap::default(),
         }
     }
 }
@@ -267,6 +271,7 @@ impl Config {
         if let Some(tree) = &value.custom_layout {
             tree.validate()?;
         }
+        value.keys.check()?;
         let url =
             url::Url::parse(&value.server).map_err(|_| anyhow::anyhow!("Invalid server URL"))?;
         if !matches!(url.scheme(), "http" | "https")

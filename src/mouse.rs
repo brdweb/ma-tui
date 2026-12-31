@@ -152,7 +152,7 @@ impl Mouse {
 }
 
 fn press(app: &mut App, code: KeyCode) -> Action {
-    app.key(KeyEvent::new(code, KeyModifiers::NONE))
+    app.act(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
 /// Act on a mouse event. `None` means it changed nothing, so nothing has to be

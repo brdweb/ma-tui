@@ -683,6 +683,38 @@ impl App {
             return Action::None;
         }
         if self.menu.is_some() {
+            let text = self
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.prompt.is_some() || menu.filtering);
+            let key = if text {
+                key
+            } else if let Some(key) = self.keys.translate(key, crate::keys::Place::Menu) {
+                key
+            } else {
+                return Action::None;
+            };
+            return crate::controls::key(self, key);
+        }
+        if self.details.is_some() {
+            let Some(key) = self.keys.translate(key, crate::keys::Place::Details) else {
+                return Action::None;
+            };
+            return crate::details::key(self, key);
+        }
+        if self.editing || self.music.filtering || self.narrowing {
+            return self.act(key);
+        }
+        let Some(key) = self.keys.translate(key, crate::keys::Place::Panes) else {
+            return Action::None;
+        };
+        self.act(key)
+    }
+
+    /// Dispatch a key already in default keybindings (also used by mouse clicks).
+    pub(crate) fn act(&mut self, key: crossterm::event::KeyEvent) -> Action {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        if self.menu.is_some() {
             return crate::controls::key(self, key);
         }
         if self.details.is_some() {
@@ -1336,6 +1368,8 @@ pub struct App {
     pub confirm_quit: bool,
     /// Show confirmations and text prompts as centered modal pop-ups.
     pub modal_popups: bool,
+    /// Keyboard shortcut bindings, from configuration.
+    pub keys: crate::keys::Keymap,
     /// Set while drawing when the spectrum is on screen. It is driven by the
     /// audio rather than by state changes, so it needs frames of its own; the
     /// rest of the interface still costs nothing when nothing has changed.
@@ -1417,6 +1451,7 @@ impl Default for App {
             key_hints: true,
             confirm_quit: false,
             modal_popups: true,
+            keys: crate::keys::Keymap::default(),
             scrolling: false,
             animating: false,
         }

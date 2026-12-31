@@ -5,6 +5,9 @@ mod audio;
 #[path = "../src/config.rs"]
 mod config;
 #[allow(dead_code)]
+#[path = "../src/keys.rs"]
+mod keys;
+#[allow(dead_code)]
 #[path = "../src/layout.rs"]
 mod layout;
 

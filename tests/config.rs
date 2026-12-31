@@ -220,3 +220,33 @@ fn modal_popups_defaults_on_and_round_trips() {
     let saved = toml::to_string_pretty(&off).unwrap();
     assert!(!config::Config::parse(&saved).unwrap().modal_popups);
 }
+
+#[test]
+fn custom_keys_round_trip_and_validate() {
+    use ma_tui::keys::{Key, Shortcut};
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(defaults.keys.is_default());
+    assert!(!toml::to_string_pretty(&defaults)
+        .unwrap()
+        .contains("[keys]"));
+
+    let cfg = config::Config::parse(
+        "player_id = 'test'\n[keys]\nquit = ['Alt-q']\nplay_pause = ['Space', 'k']\n",
+    )
+    .unwrap();
+    assert_eq!(
+        cfg.keys.keys(Shortcut::Quit),
+        vec![Key::try_from("Alt-q".to_owned()).unwrap()]
+    );
+    // Taking `k` for play_pause removes it from Up's defaults.
+    assert!(cfg.keys.keys(Shortcut::Up).is_empty());
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    assert_eq!(config::Config::parse(&saved).unwrap().keys, cfg.keys);
+
+    // Reserved keys, duplicate keys, and removing settings' key are rejected.
+    assert!(config::Config::parse("player_id = 'test'\n[keys]\nquit = ['Ctrl-C']\n").is_err());
+    assert!(
+        config::Config::parse("player_id = 'test'\n[keys]\nquit = ['x']\nmute = ['x']\n").is_err()
+    );
+    assert!(config::Config::parse("player_id = 'test'\n[keys]\nsettings = []\n").is_err());
+}
