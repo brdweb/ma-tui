@@ -80,6 +80,7 @@ async fn check_output(device: Option<&str>, output_buffer_frames: Option<u32>) {
             player_name: "Null fixture".into(),
             device_id: device.map(str::to_owned),
             output_buffer_frames,
+            stream_format: Default::default(),
             volume: 30,
             muted: false,
             schema: None,

@@ -445,6 +445,11 @@ impl App {
         changed
     }
 
+    /// Whether the player has a spectrum: only this computer's own audio does.
+    pub fn shows_spectrum(&self) -> bool {
+        self.spectrum.is_some() && self.spectrum_style != crate::config::Spectrum::Off
+    }
+
     /// The panes Tab goes through, in order.
     fn stops(&self) -> Vec<Focus> {
         if self.layout == crate::config::Layout::Classic {
@@ -736,8 +741,9 @@ impl App {
                     if let Some(target) = media.open.clone() {
                         return self.open_page(|music| music.open(target, &media));
                     }
+                    return crate::music::activate(self, &media);
                 }
-                if matches!(key.code, KeyCode::Enter | KeyCode::Char('P')) {
+                if key.code == KeyCode::Char('P') {
                     return crate::music::choose(self, &media);
                 }
                 // Queue shortcuts require a speaker; the full playback menu
@@ -1229,6 +1235,7 @@ pub struct App {
     /// How the spectrum is drawn, from configuration.
     pub spectrum_style: crate::config::Spectrum,
     pub layout: crate::config::Layout,
+    pub track_action: crate::config::TrackAction,
     /// Where the last frame put things, for the mouse.
     pub mouse: crate::mouse::Mouse,
     /// Name the keys at the bottom; off leaves one status line.
@@ -1300,6 +1307,7 @@ impl Default for App {
             artwork_area: None,
             spectrum_style: crate::config::Spectrum::default(),
             layout: crate::config::Layout::default(),
+            track_action: crate::config::TrackAction::default(),
             mouse: crate::mouse::Mouse::default(),
             key_hints: true,
             scrolling: false,
@@ -1705,7 +1713,7 @@ pub(crate) fn hint_rows(app: &App, width: usize, max_rows: usize) -> Vec<String>
 /// Rows the spectrum strip takes as part of the player, or none when this run
 /// has no local audio to analyze or the terminal is too short to spare them.
 fn strip_rows(app: &App, height: u16) -> u16 {
-    if app.spectrum.is_some() && height >= 26 {
+    if app.shows_spectrum() && height >= 26 {
         5
     } else {
         0

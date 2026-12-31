@@ -96,6 +96,9 @@ callbacks or other output stream
 failures trigger up to three delayed recovery attempts, preserving the current
 volume, mute and delay while discarding buffered audio. If recovery fails,
 **F2**, then **Esc**, restarts the local speaker.
+`stream_format` (**Stream format**) says what to ask the server for first:
+`pcm16` (the default), `pcm24`, `flac` or the lossy `opus`. A playback quality
+set for the player in Music Assistant comes before it.
 The optional `output_buffer_frames` setting requests 256–8192 output frames per
 channel; omit it to keep the audio backend's default buffer size. Larger buffers
 can help underruns at the cost of added latency.
@@ -107,7 +110,7 @@ Non-secret settings live at `$XDG_CONFIG_HOME/ma-tui/config.toml` (mode 0600);
 `--config PATH` selects another file and `--init` creates one without overwriting
 an existing file. Keep `player_id` unchanged to retain the same Music Assistant
 speaker identity; `player_name` is what this computer advertises. `spectrum`
-(`braille` or `blocks`) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
+(`braille`, `blocks` or `off`) and `album_art` (`auto`, `kitty`, `sixel`, `blocks` or
 `off`) choose how the player draws; `key_hints` (`true` or `false`, also in F2
 settings) controls the bottom key hints and `layout` (`classic` or `panes`, there
 too) how the screen is arranged. `mpris = true` enables desktop player integration;
@@ -144,11 +147,17 @@ library. The default is `layout = "classic"`; **Layout** in F2 settings changes 
 
 `mouse = true`, or **Mouse** in F2 settings, turns on the mouse in both layouts.
 It is off by default because selecting text then needs Shift held. A click selects
-a row and a click on the selected row does what Enter does; in the `panes` sidebar
-one click is enough. The wheel moves through the list under the pointer, and
-changes the volume over the player. Click the progress bar to seek, the play state
-to pause or resume, and right-click an item for its menu (in the queue or on the
-player too).
+a row and a click on the selected row does what Enter does, except that a track or
+anything else that plays needs a double-click; in the `panes` sidebar one click is
+enough. The wheel moves through the list under the pointer, and changes the volume
+over the player. Click the progress bar to seek, the play state to pause or resume,
+and right-click an item for its menu (in the queue or on the player too).
+
+`track_action` sets what Enter and a double-click do with a track, station or
+episode: `"menu"` (the default) opens its menu, `"play"` replaces the queue with
+it, `"play_from_here"` also queues what follows it in an album or playlist,
+`"play_next"` puts it after the current item and `"add_to_queue"` at the end.
+**P** and a right-click always open the menu.
 
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
@@ -179,7 +188,7 @@ playback.
 | ( / ) | Previous / next chapter of the playing audiobook or episode; ( restarts the current chapter after its first few seconds |
 | / | Search, starting from the last one; Enter submits, Ctrl-U clears the text, Esc cancels |
 | b / F3 | Open music browser |
-| Enter in music/search | Open a collection/folder, or open a playable item's menu |
+| Enter in music/search | Open a collection/folder, or open a playable item's menu (see `track_action`) |
 | P in music/search | Open the full playback menu for the highlighted item |
 | H in an album or playlist | Replace the queue with it, starting at the highlighted track |
 | Delete in an editable playlist | Remove the highlighted track from the playlist, after asking |
@@ -263,7 +272,7 @@ delayed more than three seconds are dropped.
 
 The spectrum is part of the player whenever local audio is on and the terminal is
 tall enough. It is drawn in braille; set `spectrum = "blocks"` for a font without
-braille coverage. The bars analyze the audio MA-TUI itself is playing, aligned to
+braille coverage. `"off"` hides it. The bars analyze the audio MA-TUI itself is playing, aligned to
 when each sample is scheduled to be emitted — device buffering and acoustic
 latency are not measured. A remote speaker's audio never passes through this
 computer, so the strip names the playing speaker instead of inventing a display.

@@ -614,7 +614,7 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
     // The spectrum shares the rows of the text, and only when there is
     // something to hear on this computer.
     let mut text = rows[0];
-    if app.spectrum.is_some() && text.width >= 80 {
+    if app.shows_spectrum() && text.width >= 80 {
         let parts = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
             .spacing(2)
             .split(text);
