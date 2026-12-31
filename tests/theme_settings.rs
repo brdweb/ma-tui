@@ -360,7 +360,7 @@ fn choices_change_with_the_arrows_and_the_mouse() {
     assert!(send(&mut app, "[ Save ]", "Save", click) == Some(Action::SaveSettings));
     app.settings.as_mut().unwrap().busy = true;
     assert!(send(&mut app, "[ Save ]", "Save", click).is_none());
-    assert!(send(&mut app, "[ Cancel ]", "Cancel", click) == Some(Action::Quit));
+    assert!(send(&mut app, "[ Cancel ]", "Cancel", click) == Some(Action::CloseSettings));
 }
 
 #[test]

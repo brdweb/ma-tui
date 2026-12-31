@@ -112,9 +112,7 @@ pub fn run(
         event::EnableBracketedPaste,
         cursor::Hide
     )?;
-    if app.mouse.enabled {
-        execute!(io::stdout(), event::EnableMouseCapture)?;
-    }
+    let mut captured = false;
     let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
     // Dropping it shows the cursor, and panics when the terminal is gone, which
     // would skip the rest of the shutdown. `Restore` shows the cursor anyway.
@@ -132,6 +130,15 @@ pub fn run(
         dirty |= tick(&mut app);
         if app.exit {
             break;
+        }
+        // The settings can turn it on and off.
+        if captured != app.mouse.enabled {
+            captured = app.mouse.enabled;
+            if captured {
+                execute!(io::stdout(), event::EnableMouseCapture)?;
+            } else {
+                execute!(io::stdout(), event::DisableMouseCapture)?;
+            }
         }
         // Snapshots are seconds apart; the position on screen moves between
         // them, but only a whole second changes anything a viewer can see.
@@ -246,7 +253,7 @@ pub fn run(
                 }
                 _ => Action::None,
             };
-            if matches!(action, Action::Quit | Action::OpenSettings) {
+            if action == Action::Quit {
                 outcome = action;
                 break;
             }

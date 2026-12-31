@@ -77,8 +77,8 @@ fails. `MA_TUI_TOKEN` works as a temporary environment override.
 New setup enables **Use as a speaker** by default: MA-TUI
 registers its persistent Sendspin identity and selects it when it appears.
 Registration issues no play command, but Music Assistant can send audio to the
-endpoint. Opening settings disconnects it until you return; quitting stops local
-audio. `--remote-only` and `--local` override registration.
+endpoint. Changing the server or a speaker setting other than the volume restarts
+it; quitting stops local audio. `--remote-only` and `--local` override registration.
 Only one running MA-TUI is the speaker; another one started beside it says so and
 is a remote control for it, until the first one has quit and it takes its place.
 
@@ -201,7 +201,7 @@ playback.
 | c in queue | Clear the active queue and stop playback |
 | Shift-J / Shift-K in queue | Move item down/up |
 | ? / F1 | Open playback/player controls |
-| F2 | Settings (temporarily disconnects local speaker) |
+| F2 | Settings; playback goes on |
 | r | Reload the music listing, or refresh player/queue state |
 | q / Ctrl-C | Quit and restore terminal |
 

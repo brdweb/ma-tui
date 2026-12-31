@@ -71,7 +71,8 @@ pub struct Settings {
     pub field: usize,
     pub busy: bool,
     pub message: String,
-    pub devices: Vec<(String, String)>,
+    /// The audio outputs by id and name, once they are listed.
+    pub devices: Option<Vec<(String, String)>>,
     /// The server there is a login for, which blank credentials keep.
     pub saved: Option<String>,
 }
@@ -138,11 +139,7 @@ impl Settings {
             field: SERVER,
             busy: false,
             message: String::new(),
-            devices: crate::audio::devices()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|d| (d.id, d.name))
-                .collect(),
+            devices: None,
             saved: None,
         }
     }
@@ -162,8 +159,12 @@ impl Settings {
         match self.field {
             SPEAKER => config.local_playback = !config.local_playback,
             DEVICE => {
+                // Without the list a step would only lose the saved device.
+                let Some(devices) = &self.devices else {
+                    return true;
+                };
                 let mut all = vec![None];
-                all.extend(self.devices.iter().map(|device| Some(&device.0)));
+                all.extend(devices.iter().map(|device| Some(&device.0)));
                 let mut device = config.device_id.as_ref();
                 cycle(&mut device, &all, forward);
                 config.device_id = device.cloned();
@@ -207,7 +208,7 @@ impl Settings {
 
     pub fn key(&mut self, key: KeyEvent) -> Action {
         if key.code == KeyCode::Esc {
-            return Action::Quit;
+            return Action::CloseSettings;
         }
         if self.busy {
             return Action::None;
@@ -266,7 +267,7 @@ impl Settings {
     /// only of the selected field, so passing over the form alters nothing.
     pub fn mouse(&mut self, spot: Spot, wheel: bool) -> Option<Action> {
         if spot == Spot::Key(KeyCode::Esc) && !wheel {
-            return Some(Action::Quit);
+            return Some(Action::CloseSettings);
         }
         if self.busy {
             return None;
@@ -295,11 +296,13 @@ impl Settings {
             SPEAKER => on_off(config.local_playback),
             DEVICE => match &config.device_id {
                 None => "System default".into(),
-                Some(id) => self
-                    .devices
-                    .iter()
-                    .find(|device| &device.0 == id)
-                    .map_or("Saved device (unavailable)".into(), |d| d.1.clone()),
+                Some(id) => match &self.devices {
+                    None => "Looking for outputs…".into(),
+                    Some(devices) => devices
+                        .iter()
+                        .find(|device| &device.0 == id)
+                        .map_or("Saved device (unavailable)".into(), |d| d.1.clone()),
+                },
             },
             VOLUME => format!("{}%", config.volume),
             MPRIS => on_off(config.mpris),
@@ -563,100 +566,292 @@ impl Settings {
     }
 }
 
-/// A separate screen keeps editing credentials isolated from playback shortcuts.
+/// List the audio outputs in a process of its own. Probing them makes ALSA
+/// write to the terminal, which would land in the middle of the screen.
+async fn list_devices() -> Vec<(String, String)> {
+    let listing = tokio::process::Command::new("/proc/self/exe")
+        .arg("--list-devices")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let Ok(Ok(output)) = tokio::time::timeout(std::time::Duration::from_secs(10), listing).await
+    else {
+        return Vec::new();
+    };
+    parse_devices(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Read what `--list-devices` prints: an id, then its name indented by two.
+fn parse_devices(listing: &str) -> Vec<(String, String)> {
+    let mut devices = Vec::new();
+    let mut id = None;
+    for line in listing.lines() {
+        match (line.strip_prefix("  "), id.take()) {
+            (Some(name), Some(id)) => devices.push((id, name.to_owned())),
+            (Some(_), None) => {}
+            (None, _) => id = Some(line.to_owned()),
+        }
+    }
+    devices
+}
+
+enum Update {
+    Devices(Vec<(String, String)>),
+    Saved(Result<(Config, String), String>),
+}
+
+/// Shows the settings in an `App` and saves them, without waiting in the
+/// interface. Nothing about the application changes until they are saved.
+pub struct Editor {
+    config: Config,
+    token: Option<String>,
+    path: std::path::PathBuf,
+    updates: std::sync::mpsc::Receiver<Update>,
+    sender: std::sync::mpsc::Sender<Update>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl Editor {
+    pub fn new(config: Config, token: Option<String>, path: &Path) -> Self {
+        let (sender, updates) = std::sync::mpsc::channel();
+        Self {
+            config,
+            token,
+            path: path.to_owned(),
+            updates,
+            sender,
+            tasks: Vec::new(),
+        }
+    }
+
+    /// The configuration as last saved.
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    fn stop(&mut self) {
+        for task in self.tasks.drain(..) {
+            task.abort();
+        }
+    }
+
+    pub fn open(&mut self, app: &mut App) {
+        let mut settings = Settings::new(self.config.clone());
+        settings.saved = self.token.is_some().then(|| self.config.server.clone());
+        app.settings = Some(settings);
+        let sender = self.sender.clone();
+        self.tasks.push(tokio::spawn(async move {
+            let _ = sender.send(Update::Devices(list_devices().await));
+        }));
+    }
+
+    pub fn close(&mut self, app: &mut App) {
+        self.stop();
+        app.settings = None;
+        // Something may have been on its way already.
+        while self.updates.try_recv().is_ok() {}
+    }
+
+    pub fn save(&mut self, app: &mut App) {
+        let Some(settings) = app.settings.as_mut().filter(|settings| !settings.busy) else {
+            return;
+        };
+        let config = settings.config.clone();
+        // Keep the form intact while testing. A failed request must remain
+        // retryable without re-entering a long token; rendering stays masked.
+        let username = settings.username.clone();
+        let password = settings.password.clone();
+        let entered = settings.token.clone();
+        let saved = (config.server == self.config.server)
+            .then(|| self.token.clone())
+            .flatten();
+        let keep = settings.keeps_login();
+        let path = self.path.clone();
+        let sender = self.sender.clone();
+        settings.busy = true;
+        settings.message = if keep {
+            "Saving…"
+        } else {
+            "Testing login and saving to the desktop keyring…"
+        }
+        .into();
+        self.tasks.push(tokio::spawn(async move {
+            let result = async {
+                let config = Config::parse(&toml::to_string(&config)?)?;
+                // Not depending on the server here lets everything else be
+                // changed while it is away.
+                if let Some(token) = saved.clone().filter(|_| keep) {
+                    config.save(&path)?;
+                    return Ok((config, token));
+                }
+                let token = if !entered.is_empty() {
+                    entered
+                } else if !username.is_empty() || !password.is_empty() {
+                    ApiClient::login(&config.server, &username, &password).await?
+                } else if let Some(token) = saved {
+                    token
+                } else {
+                    crate::credentials::load(&config.server, &config.player_id).await?
+                };
+                let api = ApiClient::new(&config.server, &token)?;
+                api.verify().await?;
+                crate::credentials::save(&config.server, &config.player_id, &token).await?;
+                config.save(&path)?;
+                Ok::<_, anyhow::Error>((config, token))
+            }
+            .await;
+            let _ = sender.send(Update::Saved(result.map_err(|e| e.to_string())));
+        }));
+    }
+
+    /// Take in what the tasks have found. The first value says whether the
+    /// screen changed; the second is the new configuration once it is saved,
+    /// when the settings are closed as well.
+    pub fn poll(&mut self, app: &mut App) -> (bool, Option<(Config, String)>) {
+        let mut changed = false;
+        while let Ok(update) = self.updates.try_recv() {
+            let Some(settings) = app.settings.as_mut() else {
+                continue;
+            };
+            changed = true;
+            match update {
+                Update::Devices(devices) => settings.devices = Some(devices),
+                Update::Saved(Err(message)) => {
+                    settings.busy = false;
+                    settings.message = message;
+                }
+                Update::Saved(Ok((config, token))) => {
+                    self.close(app);
+                    self.config = config.clone();
+                    self.token = Some(token.clone());
+                    return (true, Some((config, token)));
+                }
+            }
+        }
+        (changed, None)
+    }
+}
+
+/// Whether two configurations describe the same local speaker, so that one
+/// already playing can stay. The volume is only what it starts with.
+pub fn same_speaker(a: &Config, b: &Config) -> bool {
+    let speaker = |config: &Config| {
+        (
+            config.server.clone(),
+            config.player_id.clone(),
+            config.player_name.clone(),
+            config.device_id.clone(),
+            config.output_buffer_frames,
+            config.local_playback,
+        )
+    };
+    speaker(a) == speaker(b)
+}
+
+/// Whether going from one to the other needs no new connection, only `show`.
+pub fn only_display(a: &Config, b: &Config) -> bool {
+    same_speaker(a, b)
+        && (a.album_art, a.mpris, a.notifications) == (b.album_art, b.mpris, b.notifications)
+}
+
+/// Apply the settings that concern only the screen.
+pub fn show(app: &mut App, config: &Config) {
+    app.spectrum_style = config.spectrum;
+    app.key_hints = config.key_hints;
+    app.layout = config.layout;
+    if app.layout == Arrangement::Classic && app.focus == crate::ui::Focus::Library {
+        app.focus = crate::ui::Focus::Music;
+    }
+    app.mouse.enabled = config.mouse;
+}
+
+/// The settings on their own, for when there is nothing to connect to yet.
 pub fn run(
     config: Config,
     existing: Option<String>,
     path: &Path,
 ) -> Result<Option<(Config, String)>> {
-    let previous_server = config.server.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mouse = Mouse::new(config.mouse);
-    let mut settings = Settings::new(config);
-    settings.saved = existing.is_some().then(|| previous_server.clone());
+    let mut app = App {
+        mouse: Mouse::new(config.mouse),
+        ..App::default()
+    };
+    let mut editor = Editor::new(config, existing, path);
+    editor.open(&mut app);
+    let editor = std::cell::RefCell::new(editor);
     let mut completed = None;
-    let mut task: Option<tokio::task::JoinHandle<()>> = None;
-    let result = crate::terminal_ui::run(
-        App {
-            settings: Some(settings),
-            mouse,
-            ..App::default()
-        },
+    crate::terminal_ui::run(
+        app,
         |app| {
-            let Ok(result) = rx.try_recv() else {
-                return false;
-            };
-            match result {
-                Ok(connection) => {
-                    completed = Some(connection);
-                    app.exit = true;
-                }
-                Err(message) => {
-                    let s = app.settings.as_mut().unwrap();
-                    s.busy = false;
-                    s.message = message;
-                }
+            let (changed, saved) = editor.borrow_mut().poll(app);
+            if saved.is_some() {
+                completed = saved;
+                app.exit = true;
             }
-            true
+            changed
         },
-        |app, action| {
-            if action != Action::SaveSettings {
-                return;
-            }
-            let settings = app.settings.as_mut().unwrap();
-            let config = settings.config.clone();
-            // Keep the form intact while testing. A failed request must remain
-            // retryable without re-entering a long token; rendering stays masked.
-            let username = settings.username.clone();
-            let password = settings.password.clone();
-            let entered = settings.token.clone();
-            let saved = if config.server == previous_server {
-                existing.clone()
-            } else {
-                None
-            };
-            let keep = settings.keeps_login();
-            let path = path.to_owned();
-            let tx = tx.clone();
-            settings.busy = true;
-            settings.message = if keep {
-                "Saving…"
-            } else {
-                "Testing login and saving to the desktop keyring…"
-            }
-            .into();
-            task = Some(tokio::spawn(async move {
-                let result = async {
-                    let config = Config::parse(&toml::to_string(&config)?)?;
-                    // Not depending on the server here lets everything else be
-                    // changed while it is away.
-                    if let Some(token) = saved.clone().filter(|_| keep) {
-                        config.save(&path)?;
-                        return Ok((config, token));
-                    }
-                    let token = if !entered.is_empty() {
-                        entered
-                    } else if !username.is_empty() || !password.is_empty() {
-                        ApiClient::login(&config.server, &username, &password).await?
-                    } else if let Some(token) = saved {
-                        token
-                    } else {
-                        crate::credentials::load(&config.server, &config.player_id).await?
-                    };
-                    let api = ApiClient::new(&config.server, &token)?;
-                    api.verify().await?;
-                    crate::credentials::save(&config.server, &config.player_id, &token).await?;
-                    config.save(&path)?;
-                    Ok::<_, anyhow::Error>((config, token))
-                }
-                .await;
-                let _ = tx.send(result.map_err(|e| e.to_string()));
-            }));
+        |app, action| match action {
+            Action::SaveSettings => editor.borrow_mut().save(app),
+            Action::CloseSettings => app.exit = true,
+            _ => {}
         },
-    );
-    if let Some(task) = task {
-        task.abort();
-    }
-    result?;
+    )?;
     Ok(completed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_printed_devices_are_read_back() {
+        let listing = "alsa:default\n  Default, Sound Server\nalsa:hw:CARD=0\n  \n";
+        assert_eq!(
+            parse_devices(listing),
+            [
+                ("alsa:default".into(), "Default, Sound Server".into()),
+                ("alsa:hw:CARD=0".into(), String::new()),
+            ]
+        );
+        assert!(parse_devices("  a name alone\n").is_empty());
+    }
+
+    #[test]
+    fn only_what_the_speaker_uses_restarts_it() {
+        let old = Config::default();
+        let change = |edit: fn(&mut Config)| {
+            let mut new = old.clone();
+            edit(&mut new);
+            (same_speaker(&old, &new), only_display(&old, &new))
+        };
+        assert_eq!(change(|c| c.layout = Arrangement::Panes), (true, true));
+        assert_eq!(change(|c| c.volume = 100), (true, true));
+        assert_eq!(change(|c| c.album_art = AlbumArt::Off), (true, false));
+        assert_eq!(change(|c| c.notifications = true), (true, false));
+        assert_eq!(change(|c| c.player_name = "Desk".into()), (false, false));
+        assert_eq!(change(|c| c.device_id = Some("x".into())), (false, false));
+        assert_eq!(change(|c| c.server.push('x')), (false, false));
+    }
+
+    #[test]
+    fn show_resets_library_focus_when_switching_to_classic() {
+        let mut app = App {
+            layout: Arrangement::Panes,
+            focus: crate::ui::Focus::Library,
+            ..App::default()
+        };
+        let config = Config {
+            layout: Arrangement::Classic,
+            ..Config::default()
+        };
+        show(&mut app, &config);
+        assert_eq!(app.layout, Arrangement::Classic);
+        assert!(app.focus == crate::ui::Focus::Music);
+    }
 }
