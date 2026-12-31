@@ -752,6 +752,11 @@ impl Menu {
                 );
             }
         }
+        menu.add(
+            OPTIONS,
+            "Customize layout…".into(),
+            Action::OpenLayoutEditor,
+        );
         // Group the headings without disturbing the order inside each one.
         menu.entries.sort_by_key(|entry| {
             SECTIONS

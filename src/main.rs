@@ -588,6 +588,23 @@ async fn main() -> Result<()> {
                         restart(app, editor.config().clone(), token.clone());
                     }
                 }
+                ui::Action::OpenLayoutEditor => {
+                    let layout_ed = ma_tui::layout_editor::LayoutEditor::open(
+                        app.layout,
+                        app.custom_layout.clone(),
+                    );
+                    app.layout = ma_tui::config::Layout::Custom;
+                    app.custom_layout = Some(layout_ed.tree.clone());
+                    app.layout_editor = Some(layout_ed);
+                }
+                ui::Action::SaveLayout(tree) => {
+                    let mut editor = editor.borrow_mut();
+                    editor.set_layout(ma_tui::config::Layout::Custom, Some(tree));
+                    match editor.config().save(&path) {
+                        Ok(()) => app.status = "Custom layout saved".into(),
+                        Err(error) => app.status = format!("Could not save layout: {error}"),
+                    }
+                }
                 action => dispatch(app, action, &requests, &selection),
             },
         );
