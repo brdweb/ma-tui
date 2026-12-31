@@ -173,3 +173,21 @@ fn audio_details_defaults_on_and_round_trips() {
     let saved = toml::to_string_pretty(&cfg).unwrap();
     assert!(!config::Config::parse(&saved).unwrap().audio_details);
 }
+
+#[test]
+fn source_defaults_to_column_and_round_trips() {
+    use config::Source;
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert_eq!(defaults.source, Source::Column);
+    for (name, expected) in [
+        ("column", Source::Column),
+        ("code", Source::Code),
+        ("off", Source::Off),
+    ] {
+        let cfg = config::Config::parse(&format!("player_id = 'test'\nsource = '{name}'")).unwrap();
+        assert_eq!(cfg.source, expected);
+        let saved = toml::to_string_pretty(&cfg).unwrap();
+        assert_eq!(config::Config::parse(&saved).unwrap().source, expected);
+    }
+    assert!(config::Config::parse("player_id = 'test'\nsource = 'other'").is_err());
+}

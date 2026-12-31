@@ -23,6 +23,7 @@ pub mod presentation;
 pub mod settings;
 pub mod single;
 pub mod sleep;
+pub mod source;
 pub mod terminal_ui;
 pub mod text;
 pub mod theme;

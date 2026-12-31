@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
     style::Style,
-    text::Line,
+    text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
@@ -267,6 +267,8 @@ pub struct Media {
     pub favorite: bool,
     /// Whether this row is the server's library copy rather than a provider mapping.
     pub in_library: bool,
+    /// The domains of the providers that have it, the preferred one first.
+    pub sources: Vec<String>,
     pub playable: bool,
     pub available: bool,
     /// Listening progress, for the media types that report it.
@@ -293,6 +295,7 @@ impl Media {
             provider: String::new(),
             favorite: false,
             in_library: false,
+            sources: Vec::new(),
             playable: false,
             available: true,
             fully_played: false,
@@ -382,6 +385,7 @@ impl Media {
             provider,
             favorite: v["favorite"] == true,
             in_library,
+            sources: crate::source::of(v),
             available: v["available"] != false,
             playable: !uri.is_empty()
                 && v["is_playable"].as_bool().unwrap_or(matches!(
@@ -2007,17 +2011,36 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             "   "
         };
+        let icon = if m.open.is_some() { "›" } else { "♪" };
+        let mut first = vec![Span::raw(format!("{marker} {icon} "))];
+        if app.source == crate::config::Source::Code && !m.sources.is_empty() {
+            let colour = crate::source::colour(&m.sources).unwrap_or(palette.secondary);
+            first.push(Span::styled(
+                crate::source::code(&m.sources),
+                Style::default().fg(colour),
+            ));
+            first.push(Span::raw(" "));
+        }
+        first.push(Span::raw(format!(
+            "{}{}{}",
+            m.title,
+            if m.favorite { " ♥" } else { "" },
+            if m.available { "" } else { " [unavailable]" }
+        )));
+        let detail = if app.source == crate::config::Source::Column && !m.sources.is_empty() {
+            let label = crate::source::label(&m.sources);
+            if m.detail.is_empty() {
+                label
+            } else {
+                format!("{} · {label}", m.detail)
+            }
+        } else {
+            m.detail.clone()
+        };
         ListItem::new(vec![
-            Line::from(format!(
-                "{} {} {}{}{}",
-                marker,
-                if m.open.is_some() { "›" } else { "♪" },
-                m.title,
-                if m.favorite { " ♥" } else { "" },
-                if m.available { "" } else { " [unavailable]" }
-            )),
+            Line::from(first),
             Line::styled(
-                format!("  {}", m.detail),
+                format!("  {detail}"),
                 Style::default().fg(palette.secondary),
             ),
         ])

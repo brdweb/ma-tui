@@ -165,6 +165,15 @@ labels to toggle modes, the bottom-right reminders in `classic` (or top boxes in
 `panes`) for `/ Search`, `? Help` and `F2 Settings`,
 and right-click an item for its menu (in the queue or on the player too).
 
+`source` (or **Music source** in F2 settings) controls how MA-TUI shows which
+music provider an item comes from: `"column"` (the default) shows the provider
+name in a column in `panes` (falling back to two coloured letters when narrow)
+and beside item details in `classic`, `"code"` puts two coloured letters in
+front of the title (such as `SP` for Spotify or `QO` for Qobuz, with a `+` when
+other providers also have it), and `"off"` hides it. In `panes`, the bottom
+border of the focused list spells out all sources of the selected item, and the
+player names the playing source ahead of the audio quality in both layouts.
+
 `track_action` sets what Enter and a double-click do with a track, station or
 episode: `"menu"` (the default) opens its menu, `"play"` replaces the queue with
 it, `"play_from_here"` also queues what follows it in an album or playlist,
