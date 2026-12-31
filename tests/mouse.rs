@@ -338,3 +338,149 @@ fn choosing_a_player_leaves_the_rest_of_the_screen_alone() {
     press(&mut app, KeyCode::Esc);
     assert!(app.focus == Focus::Queue);
 }
+
+#[test]
+fn a_right_click_in_the_queue_opens_that_items_menu() {
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        if layout == Layout::Panes {
+            app.focus = Focus::Queue;
+            app.content = Focus::Queue;
+        }
+        for (index, item) in app.queue.iter_mut().enumerate() {
+            item.media = Some(Media::parse(
+                &json!({"name": item.title, "item_id": index.to_string(), "provider": "library",
+                    "uri": format!("library://track/{index}")}),
+                "track",
+            ));
+        }
+        let labels = |app: &App| -> Vec<String> {
+            let menu = app.menu.as_ref().unwrap();
+            menu.entries.iter().map(|e| e.label.clone()).collect()
+        };
+        assert!(send(&mut app, "Queued 02", RIGHT) == Some(Action::None));
+        assert_eq!(app.queue_cursor, 2);
+        assert_eq!(
+            labels(&app),
+            [
+                "Play now",
+                "Move up",
+                "Move down",
+                "Remove from queue",
+                "Start radio (replace queue)",
+                "Add to favourites",
+                "Add to playlist…",
+                "Lyrics",
+            ]
+        );
+        let command = |name, args| {
+            Some(Action::Command(Command::Queue {
+                id: "queue".into(),
+                name,
+                args,
+            }))
+        };
+        assert!(
+            send(&mut app, "Remove from queue", CLICK)
+                == command("delete_item", json!({"item_id_or_index": "id2"}))
+        );
+        assert!(app.menu.is_none());
+        send(&mut app, "Queued 02", RIGHT);
+        assert!(
+            send(&mut app, "Move down", CLICK)
+                == command("move_item", json!({"queue_item_id": "id2", "pos_shift": 1}))
+        );
+        // The first item cannot go up.
+        send(&mut app, "Queued 00", RIGHT);
+        assert!(!labels(&app).contains(&"Move up".into()));
+        app.menu = None;
+        // Without a speaker only the library and reading entries are left.
+        app.players.clear();
+        send(&mut app, "Queued 00", RIGHT);
+        assert_eq!(labels(&app)[0], "Add to favourites");
+    }
+}
+
+#[test]
+fn a_track_leads_to_its_album_and_artists_from_every_menu() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let details = json!({
+        "name": "Song", "item_id": "1", "provider": "library", "uri": "library://track/1",
+        "album": {"name": "The Album", "item_id": "7", "provider": "library",
+            "uri": "library://album/7"},
+        "artists": [
+            {"name": "First", "item_id": "8", "provider": "library", "uri": "library://artist/8"},
+            {"name": "Second", "item_id": "9", "provider": "spotify", "uri": "spotify://artist/9"},
+            // Without an identity there is nothing to open.
+            {"name": "Unknown"},
+        ],
+    });
+    let links = |app: &App| -> Vec<String> {
+        let menu = app.menu.as_ref().unwrap();
+        let links = menu.entries.iter().filter(|e| e.section == "Go to");
+        links.map(|e| e.label.clone()).collect()
+    };
+    let all = [
+        "Go to album: The Album",
+        "Go to artist: First",
+        "Go to artist: Second",
+    ];
+    for layout in [Layout::Classic, Layout::Panes] {
+        let mut app = app(layout);
+        app.queue_details = json!({"current_item": {"media_item": details}});
+        app.queue[2].media = Some(Media::parse(&details, "track"));
+        app.focus = Focus::Queue;
+
+        // From the queue, onto a page that knows what to play from.
+        send(&mut app, "Queued 02", RIGHT);
+        assert_eq!(links(&app), all);
+        let action = send(&mut app, "Go to album: The Album", CLICK);
+        let album = Target::Album {
+            id: "7".into(),
+            provider: "library".into(),
+        };
+        assert!(
+            matches!(action, Some(Action::Browse { target, .. }) if target == album),
+            "the album opens"
+        );
+        assert!(app.menu.is_none() && app.focus == Focus::Music && app.content == Focus::Music);
+        assert_eq!(app.music.page.title, "The Album");
+        assert_eq!(app.music.page.uri, "library://album/7");
+
+        // There, its tracks do not lead to where one already is.
+        let generation = app.music.generation;
+        let items = vec![Media::parse(&details, "track")];
+        app.music.apply(generation, Ok((items, None)));
+        app.key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::NONE));
+        assert_eq!(links(&app), all[1..]);
+        app.menu = None;
+
+        // The player and its controls lead there without a speaker, too.
+        app.focus = Focus::Queue;
+        send(&mut app, "Now this", RIGHT);
+        assert_eq!(links(&app), all);
+        app.selected_id = None;
+        let action = send(&mut app, "Go to artist: Second", CLICK);
+        assert!(matches!(
+            action,
+            Some(Action::Browse {
+                target: Target::Artist { .. },
+                ..
+            })
+        ));
+        app.selected_id = Some(app.players[0].id.clone());
+        app.focus = Focus::Queue;
+        app.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE));
+        assert_eq!(links(&app), all);
+        app.menu = None;
+
+        // Going back leads through the pages.
+        app.music.back();
+        assert_eq!(app.music.page.title, "The Album");
+
+        // Nothing playing, nothing to show.
+        app.queue_details = json!({});
+        send(&mut app, "Now this", RIGHT);
+        assert!(app.menu.is_none());
+    }
+}

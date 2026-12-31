@@ -147,7 +147,8 @@ It is off by default because selecting text then needs Shift held. A click selec
 a row and a click on the selected row does what Enter does; in the `panes` sidebar
 one click is enough. The wheel moves through the list under the pointer, and
 changes the volume over the player. Click the progress bar to seek, the play state
-to pause or resume, and right-click an item for its playback menu.
+to pause or resume, and right-click an item for its menu (in the queue or on the
+player too).
 
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
@@ -160,7 +161,8 @@ playlist. Its Library section adds or removes favourites, adds a provider item t
 the library, and opens **Add to playlist…** for editable playlists. Press **P** on
 an item to open its full playback menu, including album, playlist and podcast
 operations or marking an episode or audiobook played. A track's menu also opens
-its **Lyrics**. Browsing does not start
+its **Lyrics**, and **Go to** its album or one of its artists. The playing item
+has the same entries under **?**, or with a right click on the player. Browsing does not start
 playback.
 
 | Key | Action |
@@ -199,6 +201,7 @@ playback.
 | F4 | Focus the queue pane |
 | Esc | Leave search, go back in the browser (to the search results if the page was opened from them), or close a menu |
 | Enter in queue | Play highlighted existing queue item |
+| P in queue | Open the item's menu: play, move, remove, radio, library and lyrics |
 | Delete in queue | Remove highlighted item |
 | c in queue | Clear the active queue and stop playback |
 | Shift-J / Shift-K in queue | Move item down/up |

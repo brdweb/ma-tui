@@ -136,12 +136,20 @@ pub fn event(app: &mut App, event: MouseEvent) -> Option<Action> {
         }
         MouseEventKind::Down(MouseButton::Right) => {
             let (_, spot) = app.mouse.at(column, row, |_| true)?;
-            let Spot::Row(pane @ (Pane::Music | Pane::Search), index) = spot else {
-                return None;
-            };
-            if app.menu.is_some() || app.details.is_some() {
+            if app.menu.is_some() || app.details.is_some() || app.settings.is_some() {
                 return None;
             }
+            // The title is a button of its own, for a left click.
+            if matches!(
+                spot,
+                Spot::Player | Spot::Progress | Spot::Key(KeyCode::Char(' '))
+            ) {
+                leave_input(app);
+                return Some(crate::music::choose_playing(app));
+            }
+            let Spot::Row(pane @ (Pane::Music | Pane::Search | Pane::Queue), index) = spot else {
+                return None;
+            };
             leave_input(app);
             select(app, pane, index).then(|| press(app, KeyCode::Char('P')))
         }

@@ -30,6 +30,7 @@ pub struct Queue {
 }
 #[derive(Debug, Clone, Default)]
 pub struct QueueItem {
+    pub media: Option<crate::music::Media>,
     pub id: String,
     pub title: String,
     pub artist: String,
@@ -814,6 +815,9 @@ pub(crate) fn byline(v: &Value) -> String {
 fn queue_item(v: &Value) -> QueueItem {
     let title = text(&v["media_item"], "name");
     QueueItem {
+        media: v["media_item"]
+            .is_object()
+            .then(|| crate::music::Media::parse(&v["media_item"], "track")),
         id: text(v, "queue_item_id"),
         title: if title.is_empty() {
             text(v, "name")
