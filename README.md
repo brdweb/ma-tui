@@ -123,18 +123,15 @@ one exists. Do not put tokens in TOML or Git; prefer HTTPS outside a trusted LAN
 
 The player sits on top; the speakers and queue fill the left column and the music
 browser, search results or a menu the right, so the queue stays visible while you
-browse. The bottom audio line shows `Local audio ·` followed by its state, or
-`Local audio · disabled` when local playback is off. `connected` means the
-local-audio session is connected but may still await a stream or audio;
-`buffering` means a stream is configured but has not yet delivered playable audio
-(or was cleared). `ready` means a nonempty decoded audio buffer for the current
-stream has been accepted by the local output path, not merely that the server
-connected or announced a stream; it does not guarantee sound from the speakers.
-`recovering` reports transient output recovery. With local playback enabled,
-Music Assistant's current queue-item metadata may add compact file details such
-as `FLAC 96 kHz 24-bit stereo` or `MP3 320 kbps`. Failed and reconnecting
-states show a short fixed connection/output reason, never raw server or driver
-diagnostics.
+browse. Local audio states use `connected` (the local-audio session is connected
+but may still await a stream or audio), `buffering` (a stream is configured but
+has not yet delivered playable audio, or was cleared), `ready` (a nonempty
+decoded audio buffer for the current stream has been accepted by the local
+output path, not merely that the server connected or announced a stream; it does
+not guarantee sound from the speakers), and `recovering` (transient output
+recovery). Routine local-audio status is omitted from the `classic` key hints
+area; failed and reconnecting states still show a short fixed connection/output
+reason on the bottom divider, never raw server or driver diagnostics.
 The player shows the quality of the file in both layouts when `audio_details = true`
 (the default, toggleable under **Audio details** in F2 settings): directly below
 the artist name in `classic`, and in the play bar border in `panes`, whichever
@@ -142,10 +139,11 @@ speaker plays it. Where Music Assistant reports it, the format sent to
 the speaker follows if that is another one, then **bit-perfect** or what was done
 to the sound: **levelled** (volume normalization), **DSP**, **crossfade** and the
 playback speed. The speaker itself may still convert it.
-The bottom two hint lines name the keys for the focused pane and the transport.
-Set `key_hints = false` (or toggle **Show key hints** in F2 settings) to leave a
-single status line there instead; menus and text fields still name their keys,
-and **?** lists the playback controls.
+The bottom two hint lines name the keys for the focused pane and the transport,
+sharing the first line with the `/ Search · ? Help · F2 Settings` reminders when
+room permits. Set `key_hints = false` (or toggle **Show key hints** in F2
+settings) to leave a single status line there instead; menus and text fields
+still name their keys, and **?** lists the playback controls.
 
 `layout = "panes"` arranges the screen as bordered panes with one line per item:
 the library and players in a sidebar, one table for whatever is open, and a small
