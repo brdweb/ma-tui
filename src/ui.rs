@@ -436,6 +436,32 @@ impl App {
         }
     }
 
+    /// The search results by kind, in the order they are in. The classic layout
+    /// has them all in one list.
+    pub fn search_panels(&self) -> Vec<std::ops::Range<usize>> {
+        if self.results.is_empty() {
+            return Vec::new();
+        }
+        if self.layout == crate::config::Layout::Classic {
+            return std::iter::once(0..self.results.len()).collect();
+        }
+        let mut panels = Vec::new();
+        let mut start = 0;
+        for same in self.results.chunk_by(|a, b| a.kind() == b.kind()) {
+            panels.push(start..start + same.len());
+            start += same.len();
+        }
+        panels
+    }
+
+    /// The panel the cursor of the search results is in.
+    pub fn search_panel(&self) -> std::ops::Range<usize> {
+        self.search_panels()
+            .into_iter()
+            .find(|panel| panel.contains(&self.search_cursor))
+            .unwrap_or_default()
+    }
+
     /// Bring the sleep timer shown up to date. `now` is Unix time in seconds.
     /// Returns whether what is on screen changes.
     pub fn count_down(&mut self, now: f64) -> bool {
@@ -828,6 +854,31 @@ impl App {
                 Action::None
             }
             KeyCode::Tab | KeyCode::BackTab => {
+                // In panes layout, search result panels come before the next pane.
+                if self.focus == Focus::Search && self.layout == crate::config::Layout::Panes {
+                    let among = self.visible(Focus::Search);
+                    let panels: Vec<_> = self
+                        .search_panels()
+                        .into_iter()
+                        .filter(|panel| among.iter().any(|index| panel.contains(index)))
+                        .collect();
+                    let at = panels.iter().position(|p| p.contains(&self.search_cursor));
+                    let to = at.and_then(|at| {
+                        if key.code == KeyCode::BackTab {
+                            at.checked_sub(1)
+                        } else {
+                            Some(at + 1)
+                        }
+                    });
+                    if let Some(panel) = to.and_then(|to| panels.get(to)) {
+                        if let Some(first) =
+                            among.iter().copied().find(|index| panel.contains(index))
+                        {
+                            self.search_cursor = first;
+                            return Action::None;
+                        }
+                    }
+                }
                 let stops = self.stops();
                 let at = stops.iter().position(|stop| *stop == self.focus);
                 let step = if key.code == KeyCode::BackTab {
@@ -1076,6 +1127,11 @@ pub struct TrackView {
 }
 
 impl TrackView {
+    /// What it is; a row without details is a track.
+    pub fn kind(&self) -> &str {
+        self.media.as_ref().map_or("track", |media| &media.kind)
+    }
+
     /// Selection is only for playable tracks, and uses the media URI rather
     /// than a search row's display/fallback URI.
     fn playable_track_uri(&self) -> Option<&str> {

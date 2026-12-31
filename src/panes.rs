@@ -8,7 +8,7 @@ use crate::{
     music::{Media, Target, PAGE_SIZE},
     source,
     theme::Palette,
-    ui::{self, App, Focus, Search, TrackView},
+    ui::{self, App, Focus, TrackView},
 };
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -18,6 +18,7 @@ use ratatui::{
     widgets::{Block, BorderType, Cell, Paragraph, Row, Table, TableState, Wrap},
     Frame,
 };
+use std::ops::Range;
 
 /// From this width the queue has a column of its own beside the table.
 const WIDE: u16 = 150;
@@ -346,15 +347,15 @@ fn queue_album(item: &TrackView) -> &str {
 
 /// A title with its artist after it, in `width` columns. When both do not fit,
 /// a long title still leaves the artist two fifths of them.
-fn credited(track: &TrackView, width: usize, palette: Palette) -> Line<'static> {
+fn credited(title: &str, artist: &str, width: usize, palette: Palette) -> Line<'static> {
     const BETWEEN: &str = " · ";
-    if track.artist.is_empty() {
-        return Line::raw(ui::fit_columns(&track.title, width));
+    if artist.is_empty() {
+        return Line::raw(ui::fit_columns(title, width));
     }
     let width = width.saturating_sub(ui::columns(BETWEEN));
-    let artist = ui::columns(&track.artist).min(width * 2 / 5);
-    let title = ui::fit_columns(&track.title, width - artist);
-    let artist = ui::fit_columns(&track.artist, width - ui::columns(&title));
+    let kept = ui::columns(artist).min(width * 2 / 5);
+    let title = ui::fit_columns(title, width - kept);
+    let artist = ui::fit_columns(artist, width - ui::columns(&title));
     Line::from(vec![
         Span::raw(title),
         Span::styled(
@@ -556,7 +557,7 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect, covers: bool) {
         cells.push(if roomy {
             Cell::new(track.title.as_str())
         } else {
-            Cell::new(credited(track, room, palette))
+            Cell::new(credited(&track.title, &track.artist, room, palette))
         });
         if roomy {
             let album = queue_album(track);
@@ -625,26 +626,28 @@ fn mark(selected: bool, favorite: bool) -> &'static str {
     }
 }
 
+/// The kinds a search returns, by the row of panels they go in, and what their
+/// panel is called.
+const KINDS: [(&str, &str, usize); 7] = [
+    ("track", "Tracks", 0),
+    ("artist", "Artists", 0),
+    ("album", "Albums", 1),
+    ("playlist", "Playlists", 1),
+    ("radio", "Radio", 2),
+    ("audiobook", "Audiobooks", 2),
+    ("podcast", "Podcasts", 2),
+];
+
+/// One panel for each kind of result. Where they do not all fit there is only
+/// the current one, and Tab leads to the others.
 fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
     let focused = app.focus == Focus::Search && !app.editing;
     app.mouse.add(area, Spot::Pane(Pane::Search));
-    back(app, area, Spot::Browser);
-    let among = app.visible(Focus::Search);
-    let mut title = match app.search {
-        // How many there are is not known yet.
-        Search::Waiting(_) | Search::Failed(_) => format!("{BACK} · Results"),
-        _ => format!(
-            "{BACK} · Results · {}",
-            count(app, Focus::Search, among.len(), app.results.len())
-        ),
-    };
-    if !app.search_selection.is_empty() {
-        title.push_str(&format!(" · {} selected", app.search_selection.len()));
-    }
-    let outer = area;
-    let area = pane(frame, area, palette, &title, focused);
     if app.results.is_empty() {
+        back(app, area, Spot::Browser);
+        let title = format!("{BACK} · Results");
+        let area = pane(frame, area, palette, &title, focused);
         return notice(
             frame,
             area,
@@ -655,57 +658,175 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
                 .unwrap_or("Press / to search every provider."),
         );
     }
-    filter_label(frame, app, outer, Pane::Search, focused);
+    let among = app.visible(Focus::Search);
     if among.is_empty() {
-        return notice(frame, area, palette, NO_MATCH);
+        back(app, area, Spot::Browser);
+        let title = format!("{BACK} · Results · 0 of {}", app.results.len());
+        let inner = pane(frame, area, palette, &title, focused);
+        filter_label(frame, app, area, Pane::Search, focused);
+        return notice(frame, inner, palette, NO_MATCH);
     }
-    let media = app.results.iter().filter_map(|track| track.media.as_ref());
-    let shown = shown(app, area.width >= 80, media);
-    let rows = among.iter().map(|&index| {
-        let track: &TrackView = &app.results[index];
-        let media = track.media.as_ref();
-        let sources = media.map_or(&[][..], |m| &m.sources);
-        let selected = media.is_some_and(|media| app.search_selection.contains(&media.uri));
-        let mut cells = vec![
-            Cell::new(mark(selected, media.is_some_and(|media| media.favorite))),
-            Cell::new(track.title.as_str()),
-            Cell::new(track.artist.as_str()),
-            Cell::new(media.map_or(String::new(), |media| media.kind.replace('_', " "))),
-        ];
-        if shown == Shown::Code {
-            cells.insert(0, Cell::new(code(sources, palette)));
-        } else if shown == Shown::Name {
-            cells.insert(cells.len() - 1, Cell::new(source_name(sources, palette)));
+    let panels: Vec<_> = app
+        .search_panels()
+        .into_iter()
+        .filter(|panel| among.iter().any(|index| panel.contains(index)))
+        .collect();
+    let mut rows: [Vec<(usize, Range<usize>)>; 3] = Default::default();
+    for (kind, (name, _, row)) in KINDS.iter().enumerate() {
+        let found = panels
+            .iter()
+            .find(|panel| app.results[panel.start].kind() == *name);
+        if let Some(panel) = found {
+            rows[*row].push((kind, panel.clone()));
         }
-        Row::new(cells)
+    }
+    let known: usize = rows.iter().map(Vec::len).sum();
+    let rows: Vec<_> = rows.into_iter().filter(|row| !row.is_empty()).collect();
+    let across = rows.iter().map(Vec::len).max().unwrap_or(1) as u16;
+    if known < panels.len()
+        || area.height < 4 * rows.len() as u16
+        || area.width < 24 * across.max(1)
+    {
+        let at = panels
+            .iter()
+            .position(|p| p.contains(&app.search_cursor))
+            .unwrap_or(0);
+        let kind = app.results[panels[at].start].kind();
+        let kind = KINDS.iter().position(|(name, ..)| *name == kind);
+        let more = if panels.len() > 1 {
+            format!(" · {} of {}", at + 1, panels.len())
+        } else {
+            String::new()
+        };
+        return draw_results(
+            frame,
+            app,
+            area,
+            kind,
+            panels[at].clone(),
+            &among,
+            &more,
+            true,
+        );
+    }
+    let heights = Layout::vertical(rows.iter().map(|_| Constraint::Fill(1))).split(area);
+    let mut first = true;
+    for (row, area) in rows.into_iter().zip(heights.iter()) {
+        let widths = Layout::horizontal(row.iter().map(|_| Constraint::Fill(1))).split(*area);
+        for ((kind, panel), area) in row.into_iter().zip(widths.iter()) {
+            draw_results(frame, app, *area, Some(kind), panel, &among, "", first);
+            first = false;
+        }
+    }
+}
+
+/// The results in `panel`. `first` is the panel that leads back.
+#[allow(clippy::too_many_arguments)]
+fn draw_results(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    kind: Option<usize>,
+    panel: Range<usize>,
+    among: &[usize],
+    more: &str,
+    first: bool,
+) {
+    let palette = app.palette;
+    let panel_among: Vec<usize> = among
+        .iter()
+        .copied()
+        .filter(|index| panel.contains(index))
+        .collect();
+    let current = panel.contains(&app.search_cursor);
+    let focused = current && app.focus == Focus::Search && !app.editing;
+    let name = kind.map_or("Results", |kind| KINDS[kind].1);
+    let mut title = format!(
+        "{name} · {}{more}",
+        count(app, Focus::Search, panel_among.len(), panel.len())
+    );
+    if first {
+        back(app, area, Spot::Browser);
+        title = format!("{BACK} · {title}");
+    }
+    let marks: Vec<_> = panel_among
+        .iter()
+        .map(|&index| {
+            let media = app.results[index].media.as_ref();
+            let selected = media.is_some_and(|media| app.search_selection.contains(&media.uri));
+            mark(selected, media.is_some_and(|media| media.favorite))
+        })
+        .collect();
+    let selected = marks.iter().filter(|mark| mark.contains('✓')).count();
+    if selected > 0 {
+        title.push_str(&format!(" · {selected} selected"));
+    }
+    let inner = pane(frame, area, palette, &title, focused);
+    if first {
+        filter_label(frame, app, area, Pane::Search, focused);
+    }
+    // The marks take their room only where there are any.
+    let lead = if marks.iter().all(|mark| mark.is_empty()) {
+        0
+    } else {
+        3
+    };
+    let media = app.results[panel.clone()]
+        .iter()
+        .filter_map(|track| track.media.as_ref());
+    let shown = shown(app, inner.width >= 50, media);
+    let taken = match shown {
+        Shown::Code => CODE + 1,
+        Shown::Name => NAME + 1,
+        Shown::Nothing => 0,
+    };
+    let room = inner.width.saturating_sub(lead + taken) as usize;
+    let rows = panel_among.iter().zip(marks).map(|(&index, mark)| {
+        let track = &app.results[index];
+        // The panel says what `title` has in front for the classic list.
+        let title = track.media.as_ref().map_or(&track.title, |m| &m.title);
+        let mut line = credited(title, &track.artist, room, palette);
+        if lead > 0 {
+            let mark = format!("{mark:<0$}", lead as usize);
+            line.spans.insert(0, Span::raw(mark));
+        }
+        let sources = track.media.as_ref().map_or(&[][..], |m| &m.sources);
+        match shown {
+            Shown::Code => {
+                let code = code(sources, palette);
+                let gap = (CODE as usize + 1).saturating_sub(code.width());
+                line.spans.insert(0, Span::raw(" ".repeat(gap)));
+                line.spans.insert(0, code);
+            }
+            Shown::Name => {
+                let name = source_name(sources, palette);
+                let used = line.width() + name.width();
+                let gap = (inner.width as usize).saturating_sub(used);
+                line.push_span(" ".repeat(gap));
+                line.push_span(name);
+            }
+            Shown::Nothing => {}
+        }
+        Row::new([line])
     });
-    let mut header = vec!["", "Title", "Artist", "Type"];
-    let mut widths = vec![
-        Constraint::Length(2),
-        Constraint::Fill(3),
-        Constraint::Fill(2),
-        Constraint::Length(15),
-    ];
-    if shown == Shown::Code {
-        header.insert(0, "");
-        widths.insert(0, Constraint::Length(CODE));
-    } else if shown == Shown::Name {
-        header.insert(header.len() - 1, "Source");
-        widths.insert(widths.len() - 1, Constraint::Length(NAME));
-    }
-    Rows {
-        pane: Pane::Search,
-        header,
-        widths,
-        rows: rows.collect(),
-        among,
-        cursor: app.search_cursor,
-        focused,
-    }
-    .draw(frame, app, area);
+    let table =
+        Table::new(rows, [Constraint::Fill(1)]).row_highlight_style(cursor_style(palette, focused));
+    let visible = inner.height as usize;
+    let place = &app.mouse.panels[kind.unwrap_or(0)];
+    let offset = place.get().min(panel_among.len().saturating_sub(visible));
+    let selected_row = current
+        .then(|| panel_among.partition_point(|index| *index < app.search_cursor))
+        .filter(|pos| *pos < panel_among.len());
+    let mut state = TableState::default()
+        .with_offset(offset)
+        .with_selected(selected_row);
+    frame.render_stateful_widget(table, inner, &mut state);
+    place.set(state.offset());
+    app.mouse
+        .some(Pane::Search, inner, state.offset(), &panel_among);
     if focused {
         let item = app.results.get(app.search_cursor);
-        spell_out(frame, app, outer, item.and_then(|item| item.media.as_ref()));
+        spell_out(frame, app, area, item.and_then(|item| item.media.as_ref()));
     }
 }
 

@@ -54,6 +54,8 @@ pub struct Mouse {
     /// The first row shown of each pane. A list that forgot it would jump
     /// under the pointer when a click moves its cursor.
     offsets: [Cell<usize>; 7],
+    /// The same for each panel of the search results.
+    pub(crate) panels: [Cell<usize>; 7],
     /// The row clicked last, and when. A second click soon enough plays it.
     pub clicked: Option<(Pane, usize, Instant)>,
 }
@@ -73,6 +75,7 @@ impl Mouse {
             enabled,
             spots: RefCell::default(),
             offsets: Default::default(),
+            panels: Default::default(),
             clicked: None,
         }
     }
@@ -236,6 +239,12 @@ fn wheel(app: &mut App, spot: Spot, down: bool) -> Option<Action> {
             Some(Action::None)
         }
         Spot::Pane(pane) | Spot::Row(pane, _) => {
+            if let Spot::Row(Pane::Search, index) = spot {
+                // Another panel of the results starts from the row pointed at.
+                if !app.search_panel().contains(&index) {
+                    app.search_cursor = index;
+                }
+            }
             let focus = if pane == Pane::Library {
                 Focus::Library
             } else {

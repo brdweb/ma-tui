@@ -490,6 +490,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                         Search::Idle
                     };
                     app.search_cursor = 0;
+                    app.mouse.panels = Default::default();
                     app.result_filter.clear();
                     app.status = format!(
                         "Search complete · {} results (up to 50 per type)",

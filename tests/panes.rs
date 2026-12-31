@@ -822,18 +822,28 @@ fn a_filter_narrows_the_search_results() {
     press(&mut app, KeyCode::F(5));
     typed(&mut app, "blue");
     let text = screen(&mut app, 120, 30).concat();
-    assert!(text.contains("Results · 2 of 4"), "{text}");
+    assert!(
+        text.contains("Tracks · 1 of 2") && text.contains("Albums · 1 of 1"),
+        "{text}"
+    );
     assert!(!text.contains("Red") && !text.contains("Green"));
     assert_eq!(app.search_cursor, 1);
-    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Tab);
     assert_eq!(app.search_cursor, 3);
-    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::BackTab);
     assert_eq!(app.search_cursor, 1);
+    press(&mut app, KeyCode::F(5));
     typed(&mut app, "x");
     row(&screen(&mut app, 120, 30), "Nothing matches the filter");
     press(&mut app, KeyCode::Esc);
     let text = screen(&mut app, 120, 30).concat();
-    assert!(text.contains("Results · 4") && text.contains("Green"));
+    assert!(
+        text.contains("Tracks · 2")
+            && text.contains("Artists · 1")
+            && text.contains("Albums · 1")
+            && text.contains("Green"),
+        "{text}"
+    );
 }
 
 #[test]
