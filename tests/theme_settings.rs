@@ -292,6 +292,7 @@ fn every_field_can_be_reached_and_seen_at_any_size() {
             "Use as a speaker",
             "Audio output",
             "Startup volume",
+            "Remember volume",
             "Media keys",
             "Notifications",
             "Layout",
@@ -365,7 +366,7 @@ fn choices_change_with_the_arrows_and_the_mouse() {
 
 #[test]
 fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
-    use ma_tui::settings::{ARRANGEMENT, MPRIS, NAME, PASSWORD, SAVE, SERVER, USERNAME, VOLUME};
+    use ma_tui::settings::{ARRANGEMENT, MPRIS, NAME, PASSWORD, REMEMBER, SAVE, SERVER, USERNAME};
     let mut app = with_login();
     let mut press = |code| {
         app.key(KeyEvent::new(code, KeyModifiers::NONE));
@@ -385,6 +386,6 @@ fn tab_goes_from_panel_to_panel_and_the_arrows_from_field_to_field() {
     assert_eq!(press(KeyCode::BackTab), SAVE);
     assert_eq!(press(KeyCode::BackTab), ARRANGEMENT);
     assert_eq!(press(KeyCode::BackTab), MPRIS);
-    assert_eq!(press(KeyCode::Up), VOLUME);
+    assert_eq!(press(KeyCode::Up), REMEMBER);
     assert_eq!(press(KeyCode::Tab), MPRIS);
 }

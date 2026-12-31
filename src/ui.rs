@@ -505,6 +505,27 @@ impl App {
         }
     }
 
+    /// Take the state of the local speaker. A connection that is back at once is
+    /// not worth a message nobody can read. Reports whether anything changed.
+    pub fn local_audio(&mut self, line: String, now: std::time::Instant) -> bool {
+        const BRIEF: std::time::Duration = std::time::Duration::from_secs(2);
+        let state = line.split(" · ").nth(1).unwrap_or_default();
+        match state {
+            "reconnecting" | "recovering" => {
+                let since = *self.audio_lost.get_or_insert(now);
+                if now.saturating_duration_since(since) < BRIEF {
+                    return false;
+                }
+            }
+            // On the way back, but not there yet.
+            "connecting" => {}
+            _ => self.audio_lost = None,
+        }
+        let changed = line != self.audio_status;
+        self.audio_status = line;
+        changed
+    }
+
     /// Pasted text never becomes shortcuts, field navigation or submission.
     pub fn paste(&mut self, text: &str) {
         if let Some(settings) = &mut self.settings {
@@ -1059,6 +1080,8 @@ pub struct App {
     pub local_endpoint: Option<String>,
     /// Whether that endpoint is another running copy of MA-TUI, not this one.
     pub speaker_elsewhere: bool,
+    /// Since when local audio has been without its connection.
+    pub audio_lost: Option<std::time::Instant>,
     pub content: Focus,
     pub menu: Option<crate::controls::Menu>,
     pub queue_id: String,
@@ -1103,6 +1126,8 @@ pub struct App {
     pub query: String,
     pub demo: bool,
     pub connected: bool,
+    /// Whether reaching the server failed, rather than not having been tried.
+    pub unreachable: bool,
     /// Whether the server is pushing changes rather than being asked for them.
     pub live: bool,
     /// Steps of marquee motion, advanced by the render loop rather than read
@@ -1156,6 +1181,7 @@ impl Default for App {
             visualizer: crate::visualizer::Meter::default(),
             local_endpoint: None,
             speaker_elsewhere: false,
+            audio_lost: None,
             content: Focus::Music,
             menu: None,
             queue_id: String::new(),
@@ -1190,6 +1216,7 @@ impl Default for App {
             query: String::new(),
             demo: false,
             connected: false,
+            unreachable: false,
             live: false,
             tick: 0,
             artwork: None,
@@ -1327,7 +1354,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let cols = [cols[0], cols[2]];
     // Players are few and short; the queue takes the rest of the column so it
     // stays visible while browsing.
-    let listed = (app.players.len() * 2 + 1) as u16;
+    let listed = (app.players.len() * 2 + 1) as u16 + connection_rows(app);
     let side = Layout::vertical([
         Constraint::Length(listed.clamp(3, (cols[0].height / 2).max(3))),
         Constraint::Length(1),
@@ -1347,7 +1374,11 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         crate::music::draw(frame, app, cols[1]);
     }
 
-    frame.render_widget(Paragraph::new(message), rows[5]);
+    let mut message = Paragraph::new(message);
+    if app.unreachable {
+        message = message.style(status_style(app));
+    }
+    frame.render_widget(message, rows[5]);
     frame.render_widget(
         Paragraph::new(key_hints.join("\n")).style(Style::default().fg(palette.secondary)),
         rows[6],
@@ -1382,6 +1413,56 @@ fn message(app: &App, width: usize) -> String {
     line
 }
 
+/// The status stands out while the server is out of reach.
+pub(crate) fn status_style(app: &App) -> Style {
+    if app.unreachable {
+        Style::default()
+            .fg(app.palette.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(app.palette.secondary)
+    }
+}
+
+/// The most rows that takes from the players.
+pub(crate) fn connection_rows(app: &App) -> u16 {
+    if app.connected {
+        0
+    } else {
+        2
+    }
+}
+
+/// Say above the players that there is no connection, as they are then the last
+/// known ones or none at all. Returns what is left of the area.
+pub(crate) fn draw_connection(frame: &mut Frame, app: &App, area: Rect) -> Rect {
+    if app.connected || area.height == 0 {
+        return area;
+    }
+    let (text, style) = if app.unreachable {
+        ("Not connected, retrying…", status_style(app))
+    } else {
+        ("Connecting…", Style::default().fg(app.palette.secondary))
+    };
+    let lines = (columns(text) as u16)
+        .div_ceil(area.width.max(1))
+        .min(area.height);
+    frame.render_widget(
+        Paragraph::new(text)
+            .style(style)
+            .wrap(ratatui::widgets::Wrap { trim: true }),
+        Rect {
+            height: lines,
+            ..area
+        },
+    );
+    Rect {
+        y: area.y + lines,
+        height: area.height - lines,
+        ..area
+    }
+}
+
 /// The status, with local audio before it only when that is in trouble.
 pub(crate) fn status_line(app: &App) -> String {
     let state = app.audio_status.split(" · ").nth(1).unwrap_or_default();
@@ -1390,7 +1471,17 @@ pub(crate) fn status_line(app: &App) -> String {
         .any(|word| state.starts_with(word));
     let line = app.status.lines().next().unwrap_or_default().to_owned();
     if trouble {
-        return format!("{} · {line}", app.audio_status);
+        // What it is and why, without the format of the file, which begins with
+        // the name of a codec in capitals.
+        let mut parts: Vec<_> = app.audio_status.split(" · ").collect();
+        parts.truncate(3);
+        if parts.len() > 2 && !parts[2].starts_with(|c: char| c.is_ascii_lowercase()) {
+            parts.pop();
+        }
+        if !line.is_empty() {
+            parts.push(&line);
+        }
+        return parts.join(" · ");
     }
     line
 }
@@ -1769,6 +1860,7 @@ fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Players));
     let palette = app.palette;
     let area = heading(frame, area, palette, "PLAYERS", app.focus == Focus::Players);
+    let area = draw_connection(frame, app, area);
     let items: Vec<ListItem> = app
         .players
         .iter()

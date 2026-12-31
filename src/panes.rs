@@ -199,7 +199,7 @@ impl Rows<'_> {
 
 fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
     let palette = app.palette;
-    let wanted = (app.players.len() as u16).max(1) + 2;
+    let wanted = (app.players.len() as u16).max(1) + 2 + ui::connection_rows(app);
     let parts = Layout::vertical([
         Constraint::Min(3),
         Constraint::Length(wanted.min(area.height / 2).max(3)),
@@ -275,11 +275,11 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         cursor: app.player_cursor,
         focused,
     };
+    let area = ui::draw_connection(frame, app, area);
     if players.rows.is_empty() {
-        frame.render_widget(
-            Paragraph::new("No players").style(Style::default().fg(palette.secondary)),
-            area,
-        );
+        if app.connected {
+            notice(frame, area, palette, "No players");
+        }
     } else {
         players.draw(frame, app, area);
     }
@@ -637,7 +637,7 @@ fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ),
             Line::from(byline),
-            Line::styled(ui::status_line(app), dim),
+            Line::styled(ui::status_line(app), ui::status_style(app)),
         ]),
         text,
     );

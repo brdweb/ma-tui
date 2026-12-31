@@ -9,6 +9,25 @@ fn display(text: String) -> String {
     text.chars().filter(|c| !c.is_control()).take(512).collect()
 }
 
+/// Lower case and without the accents of the Latin alphabets, so that names
+/// sort consistently.
+fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à'..='å' => 'a',
+            'ç' => 'c',
+            'è'..='ë' => 'e',
+            'ì'..='ï' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' | 'ø' => 'o',
+            'ù'..='ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c => c,
+        })
+        .collect()
+}
+
 fn codec_label(raw: &str) -> Option<&str> {
     if raw.len() > 32 {
         return None;
@@ -264,6 +283,13 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                     available: p.available,
                 })
                 .collect();
+            // The server lists them as they happened to register. What plays is
+            // not part of the order, or rows would move under the pointer.
+            let own = app.local_endpoint.as_deref().unwrap_or_default();
+            app.players.sort_by_cached_key(|p| {
+                let name = fold(&p.name);
+                (!matches_endpoint(p, own), !p.available, name, p.id.clone())
+            });
             app.player_cursor = cursor_id
                 .and_then(|id| app.players.iter().position(|p| p.id == id))
                 .unwrap_or(0);
@@ -271,6 +297,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                 app.status = "Connected · select a player; controls act on that player".into();
             }
             app.connected = true;
+            app.unreachable = false;
         }
         Update::Queue(id, result) if app.selected_id.as_deref() == Some(id.as_str()) => {
             app.leaving = None;
@@ -429,6 +456,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
         }
         Update::Offline(error) => {
             app.connected = false;
+            app.unreachable = true;
             app.leaving = None;
             app.status = format!("Disconnected · data stale · retrying: {error}");
         }

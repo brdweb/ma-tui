@@ -25,15 +25,16 @@ pub const NAME: usize = 4;
 pub const SPEAKER: usize = 5;
 pub const DEVICE: usize = 6;
 pub const VOLUME: usize = 7;
-pub const MPRIS: usize = 8;
-pub const NOTIFICATIONS: usize = 9;
-pub const ARRANGEMENT: usize = 10;
-pub const ART: usize = 11;
-pub const SPECTRUM: usize = 12;
-pub const HINTS: usize = 13;
-pub const MOUSE: usize = 14;
-pub const SAVE: usize = 15;
-const FIELDS: usize = 16;
+pub const REMEMBER: usize = 8;
+pub const MPRIS: usize = 9;
+pub const NOTIFICATIONS: usize = 10;
+pub const ARRANGEMENT: usize = 11;
+pub const ART: usize = 12;
+pub const SPECTRUM: usize = 13;
+pub const HINTS: usize = 14;
+pub const MOUSE: usize = 15;
+pub const SAVE: usize = 16;
+const FIELDS: usize = 17;
 
 /// Each box and the fields in it.
 const BOXES: [(&str, std::ops::Range<usize>); 4] = [
@@ -52,6 +53,7 @@ const LABELS: [&str; SAVE] = [
     "Use as a speaker",
     "Audio output",
     "Startup volume",
+    "Remember volume",
     "Media keys",
     "Notifications",
     "Layout",
@@ -176,6 +178,7 @@ impl Settings {
                     config.volume.saturating_sub(5)
                 }
             }
+            REMEMBER => config.remember_volume = !config.remember_volume,
             MPRIS => config.mpris = !config.mpris,
             NOTIFICATIONS => config.notifications = !config.notifications,
             ARRANGEMENT => cycle(
@@ -305,6 +308,7 @@ impl Settings {
                 },
             },
             VOLUME => format!("{}%", config.volume),
+            REMEMBER => on_off(config.remember_volume),
             MPRIS => on_off(config.mpris),
             NOTIFICATIONS => on_off(config.notifications),
             ARRANGEMENT => match config.layout {
@@ -342,7 +346,9 @@ impl Settings {
             NAME => "What Music Assistant calls this computer.",
             SPEAKER => "Music Assistant can play on this computer while MA-TUI is open.",
             DEVICE => "Where this computer plays. The system default follows the desktop.",
+            VOLUME if self.config.remember_volume => "Only used until there is a volume to remember. Turn that off to always start with this one.",
             VOLUME => "The volume this computer starts with. Changes made while playing are not kept.",
+            REMEMBER => "Start with the volume this computer was last set to, instead of the startup volume.",
             MPRIS => "Let the media keys and desktop bars control the player.",
             NOTIFICATIONS => "Show a desktop notification when the track changes. Needs media keys on.",
             ARRANGEMENT => "Classic has the player on top. Panes has a library sidebar and the player at the bottom.",
@@ -832,6 +838,7 @@ mod tests {
         };
         assert_eq!(change(|c| c.layout = Arrangement::Panes), (true, true));
         assert_eq!(change(|c| c.volume = 100), (true, true));
+        assert_eq!(change(|c| c.remember_volume = true), (true, true));
         assert_eq!(change(|c| c.album_art = AlbumArt::Off), (true, false));
         assert_eq!(change(|c| c.notifications = true), (true, false));
         assert_eq!(change(|c| c.player_name = "Desk".into()), (false, false));
