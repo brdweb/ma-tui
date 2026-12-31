@@ -732,3 +732,39 @@ fn local_audio_hides_brief_reconnects_and_strips_codec_from_trouble_status() {
     ));
     assert!(app.audio_lost.is_none());
 }
+
+#[test]
+fn a_command_is_only_mentioned_when_its_answer_is_slow() {
+    use ma_tui::presentation::sent;
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let after = |millis| start + Duration::from_millis(millis);
+    let mut app = App {
+        connected: true,
+        status: "Command failed (not retried): timeout".into(),
+        ..Default::default()
+    };
+    // A quick answer leaves nothing behind, not even the last error.
+    sent(&mut app, &Action::Toggle, start);
+    assert!(!app.expire_notice(after(500)));
+    assert!(app.status.is_empty());
+    apply(&mut app, Update::Notice(String::new()));
+    assert!(!app.expire_notice(after(5000)));
+    assert!(app.status.is_empty());
+
+    sent(&mut app, &Action::Toggle, start);
+    assert!(app.expire_notice(after(1000)));
+    assert_eq!(app.status, "Command pending…");
+    apply(&mut app, Update::Notice(String::new()));
+    assert!(app.status.is_empty());
+
+    // The state is the only answer to a refresh.
+    sent(&mut app, &Action::Refresh, start);
+    assert!(!app.expire_notice(after(5000)));
+
+    app.connected = false;
+    app.status = "Disconnected · data stale".into();
+    sent(&mut app, &Action::Toggle, start);
+    app.expire_notice(after(5000));
+    assert_eq!(app.status, "Disconnected · data stale");
+}

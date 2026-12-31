@@ -398,3 +398,70 @@ fn the_players_say_when_there_is_no_connection() {
         );
     }
 }
+
+#[test]
+fn a_search_says_that_it_runs_and_when_it_finds_nothing() {
+    use ma_tui::{
+        api::Track,
+        controller::Update,
+        presentation::{apply, not_sent, sent},
+    };
+    let typed = |app: &mut App, text: &str| {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+    };
+    let mut app = app();
+    let search = |app: &mut App, text: &str| {
+        press(app, KeyCode::Char('/'));
+        app.query.clear();
+        typed(app, text);
+        let action = press(app, KeyCode::Enter);
+        assert_eq!(action, Action::Search(text.into()));
+        sent(app, &action, std::time::Instant::now());
+        action
+    };
+    let shows = |app: &mut App, text: &str| {
+        for layout in [Layout::Panes, Layout::Classic] {
+            app.layout = layout;
+            let rows = screen(app, 120, 30);
+            assert!(rows.iter().any(|row| row.contains(text)), "{rows:#?}");
+        }
+        app.layout = Layout::Panes;
+    };
+    search(&mut app, "first");
+    shows(&mut app, "Searching for “first”…");
+    // Another command clears the status line, but the search still runs.
+    app.status.clear();
+    shows(&mut app, "Searching for “first”…");
+
+    // The answer to a search that was replaced says nothing about this one.
+    search(&mut app, "second");
+    apply(&mut app, Update::Search("first".into(), Ok(vec![])));
+    shows(&mut app, "Searching for “second”…");
+    // Typing the next one does not lose the answer either.
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, " more");
+    apply(&mut app, Update::Search("second".into(), Ok(vec![])));
+    press(&mut app, KeyCode::Esc);
+    shows(&mut app, "Nothing found for “second”.");
+
+    let action = search(&mut app, "third");
+    apply(
+        &mut app,
+        Update::Search("third".into(), Err("No connection".into())),
+    );
+    shows(&mut app, "Search failed: No connection.");
+    not_sent(&mut app, &action);
+    shows(&mut app, "Search failed: Busy.");
+
+    search(&mut app, "fourth");
+    let found = Track {
+        title: "Song".into(),
+        ..Default::default()
+    };
+    apply(&mut app, Update::Search("fourth".into(), Ok(vec![found])));
+    shows(&mut app, "Song");
+    let rows = screen(&mut app, 120, 30);
+    assert!(!rows.iter().any(|row| row.contains("Searching")));
+}

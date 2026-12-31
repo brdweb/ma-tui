@@ -11,6 +11,9 @@ use ratatui::{
 use crate::mouse::{Pane, Spot};
 use crate::theme::Palette;
 
+/// Shown while an answer is slow to come.
+pub(crate) const PENDING: &str = "Command pending…";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     None,
@@ -375,6 +378,58 @@ impl App {
         }
         self.elapsed = self.position_at(now);
         self.elapsed_at = Some(now);
+    }
+
+    /// Clear a routine notice once it has been shown for a while, and say so
+    /// when an answer is slow to come. Errors, a lost connection and work in
+    /// progress stay until something replaces them.
+    /// Returns whether what is on screen changes.
+    pub fn expire_notice(&mut self, now: std::time::Instant) -> bool {
+        const SHOWN: std::time::Duration = std::time::Duration::from_secs(5);
+        const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
+        const ROUTINE: [&str; 15] = [
+            "Added to ",
+            "Bookmark removed",
+            "Bookmark saved",
+            "Marked as ",
+            "Playing next",
+            "Playlist created",
+            "Queue saved as a playlist",
+            "Radio started",
+            "Removed from favourites",
+            "Settings saved",
+            "Connected ·",
+            "Browsing music ·",
+            "Search complete ·",
+            "Removed from the playlist",
+            "Moved in the playlist",
+        ];
+        if self.status.is_empty()
+            && self
+                .pending
+                .is_some_and(|since| now.saturating_duration_since(since) >= SLOW)
+        {
+            self.status = PENDING.into();
+            return true;
+        }
+        if !ROUTINE.iter().any(|start| self.status.starts_with(start)) {
+            self.notice = None;
+            return false;
+        }
+        match &self.notice {
+            Some((text, since)) if *text == self.status => {
+                if now.saturating_duration_since(*since) < SHOWN {
+                    return false;
+                }
+                self.status.clear();
+                self.notice = None;
+                true
+            }
+            _ => {
+                self.notice = Some((self.status.clone(), now));
+                false
+            }
+        }
     }
 
     /// Bring the sleep timer shown up to date. `now` is Unix time in seconds.
@@ -1092,6 +1147,8 @@ pub struct App {
     pub players: Vec<PlayerView>,
     pub queue: Vec<TrackView>,
     pub results: Vec<TrackView>,
+    /// What to say where the results would be, while there are none.
+    pub search: Search,
     /// Search marks use media URIs, separate from the Music browser's page marks.
     pub search_selection: HashSet<String>,
     pub selected_id: Option<String>,
@@ -1113,6 +1170,10 @@ pub struct App {
     /// The running sleep timer as shown, kept up to date by `count_down`.
     pub sleep: Option<String>,
     pub status: String,
+    /// The routine notice on screen, and since when.
+    pub notice: Option<(String, std::time::Instant)>,
+    /// Since when a request has been waiting for its answer.
+    pub pending: Option<std::time::Instant>,
     /// Why the queue could not be read, until it can or another is chosen.
     pub queue_error: String,
     pub audio_status: String,
@@ -1192,6 +1253,7 @@ impl Default for App {
             players: vec![],
             queue: vec![],
             results: vec![],
+            search: Search::Idle,
             search_selection: HashSet::new(),
             selected_id: None,
             leaving: None,
@@ -1205,6 +1267,8 @@ impl Default for App {
             duration: 0.0,
             sleep: None,
             status: "Disconnected".into(),
+            notice: None,
+            pending: None,
             queue_error: String::new(),
             audio_status: "Local audio · disabled".into(),
             focus: Focus::Players,
@@ -2078,6 +2142,34 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+/// Why there are no search results to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Search {
+    /// Nothing was searched for, or the results speak for themselves.
+    #[default]
+    Idle,
+    /// The server has not answered this query yet.
+    Waiting(String),
+    /// It found nothing for this one.
+    Nothing(String),
+    Failed(String),
+}
+
+impl Search {
+    pub fn note(&self) -> Option<String> {
+        match self {
+            Self::Idle => None,
+            Self::Waiting(query) => Some(format!("Searching for “{query}”…")),
+            Self::Nothing(query) => Some(format!(
+                "Nothing found for “{query}”. Press / to change the search."
+            )),
+            Self::Failed(error) => Some(format!(
+                "Search failed: {error}. Press / and Enter to try again."
+            )),
+        }
+    }
+}
+
 fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Search));
     let palette = app.palette;
@@ -2106,7 +2198,10 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
             Some(&app.search_selection),
         ),
         app.search_cursor,
-        "  / search for tracks across providers",
+        &app.search.note().map_or_else(
+            || "  / search for tracks across providers".into(),
+            |note| format!("  {note}"),
+        ),
     );
 }
 

@@ -1230,3 +1230,33 @@ fn the_search_field_keeps_its_text_until_it_is_cleared() {
     let (_, query, editing) = press(KeyCode::Char('u'), KeyModifiers::CONTROL);
     assert!(query.is_empty() && editing);
 }
+
+#[test]
+fn only_routine_notices_expire() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let after = |seconds| start + Duration::from_secs(seconds);
+    let mut app = ma_tui::ui::App {
+        status: "Added to queue".into(),
+        ..Default::default()
+    };
+    assert!(!app.expire_notice(start));
+    assert!(!app.expire_notice(after(4)));
+    // Another notice gets its own full time.
+    app.status = "Settings saved".into();
+    assert!(!app.expire_notice(after(4)));
+    assert!(!app.expire_notice(after(8)));
+    assert!(app.expire_notice(after(9)));
+    assert!(app.status.is_empty());
+
+    for lasting in [
+        "Command failed (not retried): no route",
+        "Disconnected · data stale · retrying: timeout",
+        "Command pending…",
+    ] {
+        app.status = lasting.into();
+        assert!(!app.expire_notice(after(20)));
+        assert!(!app.expire_notice(after(60)));
+        assert_eq!(app.status, lasting);
+    }
+}

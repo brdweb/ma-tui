@@ -409,7 +409,8 @@ impl Controller {
                             let result = execute(&api,command).await;
                             let notice = match result {
                                 Ok(Some(notice)) => notice.into(),
-                                Ok(None) => "Command accepted; refreshing state".into(),
+                                // What it did shows on screen.
+                                Ok(None) => String::new(),
                                 Err(e) => format!("Command failed (not retried): {e}"),
                             };
                             if tx.send(Update::Notice(notice)).await.is_err() { break; }
@@ -529,7 +530,11 @@ async fn execute(api: &ApiClient, request: Request) -> anyhow::Result<Option<&'s
     match action {
         Action::MarkPlayed { item, played } => {
             api.mark_played(item, played).await?;
-            Ok(None)
+            Ok(Some(if played {
+                "Marked as played"
+            } else {
+                "Marked as unplayed"
+            }))
         }
         Action::Favorite {
             uri,
@@ -572,6 +577,19 @@ async fn execute(api: &ApiClient, request: Request) -> anyhow::Result<Option<&'s
         }
         action => {
             let player = player.ok_or_else(|| anyhow::anyhow!("No player selected"))?;
+            // Only for what may change nothing in view.
+            let done = match &action {
+                Action::Enqueue(_) | Action::EnqueueMany(_) | Action::EnqueueFolder(_) => {
+                    Some("Added to queue")
+                }
+                Action::PlayNext(_) => Some("Playing next"),
+                Action::StartRadio(_) => Some("Radio started"),
+                Action::Command(crate::controls::Command::Queue {
+                    name: "save_as_playlist",
+                    ..
+                }) => Some("Queue saved as a playlist"),
+                _ => None,
+            };
             match action {
                 Action::Toggle => api.control(&player, Control::Toggle).await?,
                 Action::Next => api.control(&player, Control::Next).await?,
@@ -598,14 +616,11 @@ async fn execute(api: &ApiClient, request: Request) -> anyhow::Result<Option<&'s
                 Action::PlayChapter { uri, chapter } => {
                     api.play_chapter(&player, &uri, chapter).await?
                 }
-                Action::StartRadio(uri) => {
-                    api.start_radio(&player, &uri).await?;
-                    return Ok(Some("Radio started"));
-                }
+                Action::StartRadio(uri) => api.start_radio(&player, &uri).await?,
                 Action::Command(command) => api.playback_command(&player, command).await?,
                 _ => {}
             }
-            Ok(None)
+            Ok(done)
         }
     }
 }
