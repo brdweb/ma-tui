@@ -716,3 +716,88 @@ async fn custom_colors_edit_validate_save_and_clear_from_settings() {
 
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn settings_shortcuts_tab_rebinds_adds_removes_and_resets_keys() {
+    use ma_tui::keys::{Key, Shortcut};
+    let mut app = App {
+        settings: Some(Settings::new(Config::default())),
+        ..Default::default()
+    };
+    let render = |app: &mut App, width: u16, height: u16| -> String {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| ma_tui::ui::draw(f, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    };
+
+    // Switch to the Shortcuts tab with Ctrl-Right.
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL)),
+        Action::None
+    );
+    assert_eq!(
+        app.settings.as_ref().unwrap().tab,
+        ma_tui::settings::SettingsTab::Shortcuts
+    );
+    assert!(render(&mut app, 110, 30).contains("Shortcuts"));
+    assert!(render(&mut app, 50, 16).contains("Shortcuts"));
+
+    // Move to Quit (index 9) and rebind to Alt-q.
+    app.settings.as_mut().unwrap().shortcut = Shortcut::Quit as usize;
+    app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(render(&mut app, 110, 30).contains("press a key"));
+    app.key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT));
+    assert_eq!(
+        app.settings
+            .as_ref()
+            .unwrap()
+            .config
+            .keys
+            .keys(Shortcut::Quit),
+        vec![Key::try_from("Alt-q".to_owned()).unwrap()]
+    );
+
+    // Add a second key `Q` with `a`.
+    app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    app.key(KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT));
+    assert_eq!(
+        app.settings
+            .as_ref()
+            .unwrap()
+            .config
+            .keys
+            .keys(Shortcut::Quit),
+        vec![
+            Key::try_from("Alt-q".to_owned()).unwrap(),
+            Key::try_from("Q".to_owned()).unwrap(),
+        ]
+    );
+
+    // Reserved keys are rejected.
+    app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    app.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(app.settings.as_ref().unwrap().message.contains("reserved"));
+
+    // Settings cannot lose its last key.
+    app.settings.as_mut().unwrap().shortcut = Shortcut::Settings as usize;
+    app.key(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    assert!(!app
+        .settings
+        .as_ref()
+        .unwrap()
+        .config
+        .keys
+        .keys(Shortcut::Settings)
+        .is_empty());
+
+    // Resetting all restores defaults.
+    app.key(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT));
+    assert!(app.settings.as_ref().unwrap().config.keys.is_default());
+}
