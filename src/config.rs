@@ -20,12 +20,15 @@ pub enum Spectrum {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layout {
-    /// The player on top, speakers and queue beside the browser.
+    /// Bordered panes arranged like the original classic layout (big player on
+    /// top, players and queue on the left, browser on the right).
     #[default]
     Classic,
     /// Bordered panes: a library sidebar, one table with a line per item, and
     /// a play bar at the bottom.
     Panes,
+    /// User-defined pane tree from `custom_layout`.
+    Custom,
 }
 
 /// What Enter and a double-click do with something that plays rather than opens.
@@ -165,6 +168,8 @@ pub struct Config {
     /// Show album art, where the terminal and the server can both supply it.
     pub album_art: AlbumArt,
     pub layout: Layout,
+    /// User-defined pane layout tree used when `layout = "custom"`.
+    pub custom_layout: Option<crate::layout::LayoutNode>,
     pub source: Source,
     /// Name the keys at the bottom of the screen. Off leaves one status line.
     pub key_hints: bool,
@@ -200,6 +205,7 @@ impl Default for Config {
             player_buttons: false,
             album_art: AlbumArt::default(),
             layout: Layout::default(),
+            custom_layout: None,
             source: Source::default(),
             key_hints: true,
             confirm_quit: false,
@@ -254,6 +260,9 @@ impl Config {
             .is_some_and(|frames| !(256..=8192).contains(&frames))
         {
             bail!("Output buffer frames must be between 256 and 8192");
+        }
+        if let Some(tree) = &value.custom_layout {
+            tree.validate()?;
         }
         let url =
             url::Url::parse(&value.server).map_err(|_| anyhow::anyhow!("Invalid server URL"))?;

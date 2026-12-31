@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod details;
 pub mod events;
 pub mod filter;
+pub mod layout;
 pub mod lyrics;
 pub mod mouse;
 pub mod mpris;

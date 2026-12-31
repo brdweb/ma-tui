@@ -1417,7 +1417,9 @@ fn classic_shows_quality_dsp_and_remaining_time() {
         .unwrap();
     assert!(rows[artist_row].contains("1:00 / 3:00 (-2:00)"));
     assert!(
-        rows[artist_row + 1].starts_with("FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled"),
+        rows[artist_row + 1]
+            .trim_start_matches('│')
+            .starts_with("FLAC 96 kHz 24-bit → FLAC 48 kHz 16-bit · levelled"),
         "{}",
         rows[artist_row + 1]
     );
@@ -1434,7 +1436,9 @@ fn classic_shows_quality_dsp_and_remaining_time() {
         .iter()
         .position(|row| row.contains("Artist name"))
         .unwrap();
-    assert!(min_rows[min_artist + 1].starts_with("FLAC 96 kHz 24-bit"));
+    assert!(min_rows[min_artist + 1]
+        .trim_start_matches('│')
+        .starts_with("FLAC 96 kHz 24-bit"));
 
     // Turning audio details off hides it entirely.
     app.audio_details = false;
@@ -1527,7 +1531,10 @@ fn classic_leaves_a_gap_between_spectrum_and_seek_bar() {
         ..Default::default()
     };
     let rows = render_rows(&mut app, 110, 30);
-    let baseline = rows.iter().position(|row| row.starts_with("···")).unwrap();
+    let baseline = rows
+        .iter()
+        .position(|row| row.trim_start_matches('│').starts_with("···"))
+        .unwrap();
     let transport = rows
         .iter()
         .position(|row| row.contains("▶ PLAYING"))
@@ -1539,10 +1546,48 @@ fn classic_leaves_a_gap_between_spectrum_and_seek_bar() {
         rows.join("\n")
     );
     assert!(
-        rows[baseline + 1].trim().is_empty(),
+        rows[baseline + 1]
+            .trim_matches(|c| c == ' ' || c == '│')
+            .is_empty(),
         "{:?}",
         rows[baseline + 1]
     );
+}
+
+#[test]
+fn custom_layout_renders_reordered_panes_and_compact_player() {
+    use ma_tui::{
+        config::Layout,
+        layout::{LayoutNode, PaneKind},
+    };
+    let mut tree = LayoutNode::classic();
+    assert!(tree.swap(PaneKind::Players, PaneKind::Queue));
+    assert!(tree.toggle_player_size());
+    let mut app = ui::App {
+        layout: Layout::Custom,
+        custom_layout: Some(tree),
+        connected: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Desk".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(50),
+            ..Default::default()
+        }],
+        title: "Track".into(),
+        ..Default::default()
+    };
+    let rows = render_rows(&mut app, 110, 30);
+    let queue_row = rows.iter().position(|r| r.contains("QUEUE")).unwrap();
+    let players_row = rows.iter().position(|r| r.contains("PLAYERS")).unwrap();
+    assert!(
+        queue_row < players_row,
+        "swapped custom layout puts Queue above Players:\n{}",
+        rows.join("\n")
+    );
+    assert!(rows.concat().contains("Desk | Volume: 50%"));
 }
 
 #[test]

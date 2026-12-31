@@ -1947,18 +1947,18 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         "MUSIC · {}{}{}{}",
         browser.page.title, selected, library, filtered
     );
-    let heading_row = Rect {
-        height: 1.min(area.height),
-        ..area
-    };
     let focused = app.focus == Focus::Music;
-    let back = (!browser.history.is_empty()).then_some(Spot::Back);
-    let used = if back.is_some() {
-        crate::ui::columns(crate::ui::BACK) + 3 + crate::ui::columns(&label) + 2
+    let has_back = !browser.history.is_empty();
+    let full_title = if has_back {
+        format!("{} · {label}", crate::ui::BACK)
     } else {
-        crate::ui::columns(&label) + 2
+        label
     };
-    let area = crate::ui::heading_back(frame, &app.mouse, palette, area, &label, focused, back);
+    let outer = area;
+    let area = crate::panes::framed_pane(frame, outer, palette, &full_title, focused);
+    if has_back {
+        crate::panes::back(app, outer, Spot::Back);
+    }
     if !browser.filtering && !browser.loading && browser.error.is_empty() {
         let searched = matches!(
             &browser.page.target,
@@ -1968,7 +1968,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             }
         );
         if searched || !browser.page.items.is_empty() {
-            crate::ui::heading_filter(frame, app, heading_row, Pane::Music, focused, used);
+            crate::panes::filter_label(frame, app, outer, Pane::Music, focused);
         }
     }
     if browser.filtering {

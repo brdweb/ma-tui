@@ -121,9 +121,12 @@ one exists. Do not put tokens in TOML or Git; prefer HTTPS outside a trusted LAN
 
 ## Playback and player controls
 
-The player sits on top; the speakers and queue fill the left column and the music
-browser, search results or a menu the right, so the queue stays visible while you
-browse. Local audio states use `connected` (the local-audio session is connected
+The default `classic` layout arranges bordered panes with the big player on top,
+speakers and queue stacked in the left column, and the music browser, search
+results, or a menu in the right column so the queue stays visible while you
+browse. `layout = "panes"` keeps the sidebar-and-bottom-playbar arrangement as a
+second built-in option, and `layout = "custom"` renders a user-defined
+`[custom_layout]` pane tree from `config.toml`. Local audio states use `connected` (the local-audio session is connected
 but may still await a stream or audio), `buffering` (a stream is configured but
 has not yet delivered playable audio, or was cleared), `ready` (a nonempty
 decoded audio buffer for the current stream has been accepted by the local

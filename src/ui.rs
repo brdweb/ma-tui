@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Gauge, List, ListItem, ListState, Paragraph},
+    widgets::{Block, Gauge, List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -1298,6 +1298,7 @@ pub struct App {
     /// Show transport buttons in the player bar.
     pub player_buttons: bool,
     pub layout: crate::config::Layout,
+    pub custom_layout: Option<crate::layout::LayoutNode>,
     pub source: crate::config::Source,
     pub track_action: crate::config::TrackAction,
     /// Where the last frame put things, for the mouse.
@@ -1379,6 +1380,7 @@ impl Default for App {
             braille_seek_bar: false,
             player_buttons: false,
             layout: crate::config::Layout::default(),
+            custom_layout: None,
             source: crate::config::Source::default(),
             track_action: crate::config::TrackAction::default(),
             mouse: crate::mouse::Mouse::default(),
@@ -1450,13 +1452,15 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     }
     let quality_row = u16::from(!quality.is_empty());
     // A cover needs rows of its own: it must not depend on the spectrum being
-    // there, and four rows of player would leave it too small to recognise.
+    // there, and three content rows would leave it too small to recognise.
     let cover = if app.artwork.is_some() && area.height >= 24 {
         10
     } else {
         0
     };
-    let player_rows = (4 + quality_row + strip + spectrum_gap + button_row).max(cover);
+    // Big bordered player pane: top/bottom borders (2) + title, artist/time, seek (3)
+    // + optional quality, spectrum, gap, and buttons.
+    let player_rows = (5 + quality_row + strip + spectrum_gap + button_row).max(cover + 2);
     let (message_rows, key_hints) = if app.key_hints {
         (2, Vec::new())
     } else {
@@ -1471,10 +1475,8 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         )
     };
     let rows = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(player_rows),
         Constraint::Length(1),
-        Constraint::Min(3),
+        Constraint::Min(5),
         Constraint::Length(1),
         Constraint::Length(message_rows),
         Constraint::Length(key_hints.len() as u16),
@@ -1500,29 +1502,61 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             Span::styled(badge, palette.filled()),
             Span::raw(left_text.as_str()),
             Span::styled(feed.as_str(), Style::default().fg(palette.secondary)),
-        ]))
-        .block(
-            Block::default()
-                .borders(Borders::BOTTOM)
-                .border_style(Style::default().fg(palette.secondary)),
-        ),
+        ])),
         rows[0],
     );
-    draw_now_playing(
-        frame,
-        app,
-        rows[1],
-        &quality,
-        strip,
-        spectrum_gap,
-        button_row,
-    );
+
+    let tree = if app.layout == crate::config::Layout::Custom {
+        app.custom_layout
+            .clone()
+            .unwrap_or_else(crate::layout::LayoutNode::classic)
+    } else {
+        crate::layout::LayoutNode::classic()
+    };
+    let listed_players = (app.players.len() * 2 + 2) as u16 + connection_rows(app);
+    let placements = tree.resolve(rows[1], &|kind, axis, container| match (kind, axis) {
+        (crate::layout::PaneKind::PlayerBig, crate::layout::Axis::Vertical) => {
+            Some(player_rows.min(container.height.saturating_sub(3)))
+        }
+        (crate::layout::PaneKind::PlayerCompact, crate::layout::Axis::Vertical) => {
+            Some(6u16.min(container.height.saturating_sub(3)))
+        }
+        (crate::layout::PaneKind::Players, crate::layout::Axis::Vertical) => {
+            Some(listed_players.clamp(3, (container.height / 2).max(3)))
+        }
+        _ => None,
+    });
+    for (kind, rect) in placements {
+        match kind {
+            crate::layout::PaneKind::PlayerBig => {
+                draw_now_playing(frame, app, rect, &quality, strip, spectrum_gap, button_row)
+            }
+            crate::layout::PaneKind::PlayerCompact => crate::panes::draw_playbar(frame, app, rect),
+            crate::layout::PaneKind::Players => draw_players(frame, app, rect),
+            crate::layout::PaneKind::Queue => draw_queue(frame, app, rect),
+            crate::layout::PaneKind::Library => crate::panes::draw_library(frame, app, rect),
+            crate::layout::PaneKind::Browser => {
+                if app.menu.is_some() {
+                    let inner = crate::panes::framed_pane(frame, rect, palette, "", true);
+                    crate::controls::draw(frame, app, inner);
+                } else if app.details.is_some() {
+                    let inner = crate::panes::framed_pane(frame, rect, palette, "", true);
+                    crate::details::draw(frame, app, inner);
+                } else if app.content == Focus::Search || app.focus == Focus::Search || app.editing
+                {
+                    draw_search(frame, app, rect);
+                } else {
+                    crate::music::draw(frame, app, rect);
+                }
+            }
+        }
+    }
+
     rule(frame, rows[2], palette);
-    rule(frame, rows[4], palette);
-    if app.key_hints && !app.editing && rows[4].width > 6 {
+    if app.key_hints && !app.editing && rows[2].width > 6 {
         let status = status_line(app);
         if !status.is_empty() {
-            let fit = fit_columns(&status, rows[4].width.saturating_sub(6) as usize);
+            let fit = fit_columns(&status, rows[2].width.saturating_sub(6) as usize);
             let text = format!(" {fit} ");
             let style = if app.unreachable {
                 status_style(app)
@@ -1532,8 +1566,8 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             frame.render_widget(
                 Paragraph::new(text.as_str()).style(style),
                 Rect {
-                    x: rows[4].x + 2,
-                    y: rows[4].y,
+                    x: rows[2].x + 2,
+                    y: rows[2].y,
                     width: columns(&text) as u16,
                     height: 1,
                 },
@@ -1541,43 +1575,11 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // A divider between the columns rather than a box around each: the panes
-    // are separated, but nothing is fenced in.
-    let cols = Layout::horizontal([
-        Constraint::Percentage(35),
-        Constraint::Length(3),
-        Constraint::Min(10),
-    ])
-    .split(rows[3]);
-    divider(frame, cols[1], palette);
-    let cols = [cols[0], cols[2]];
-    // Players are few and short; the queue takes the rest of the column so it
-    // stays visible while browsing.
-    let listed = (app.players.len() * 2 + 1) as u16 + connection_rows(app);
-    let side = Layout::vertical([
-        Constraint::Length(listed.clamp(3, (cols[0].height / 2).max(3))),
-        Constraint::Length(1),
-        Constraint::Min(3),
-    ])
-    .split(cols[0]);
-    draw_players(frame, app, side[0]);
-    rule(frame, side[1], palette);
-    draw_queue(frame, app, side[2]);
-    if app.menu.is_some() {
-        crate::controls::draw(frame, app, cols[1]);
-    } else if app.details.is_some() {
-        crate::details::draw(frame, app, cols[1]);
-    } else if app.content == Focus::Search || app.focus == Focus::Search || app.editing {
-        draw_search(frame, app, cols[1]);
-    } else {
-        crate::music::draw(frame, app, cols[1]);
-    }
-
     const REMINDERS: &str = "/ Search · ? Help · F2 Settings";
     let shortcuts_width = columns(REMINDERS);
     let dim = Style::default().fg(palette.secondary);
     let first_line_width = if app.key_hints {
-        let full_width = rows[5].width as usize;
+        let full_width = rows[3].width as usize;
         let first_width = if !takes_input(app) && full_width >= 80 {
             full_width.saturating_sub(shortcuts_width + 2)
         } else {
@@ -1589,15 +1591,15 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             Paragraph::new(row0.as_str()).style(row0_style),
             Rect {
                 height: 1,
-                ..rows[5]
+                ..rows[3]
             },
         );
         frame.render_widget(
             Paragraph::new(row1.as_str()).style(dim),
             Rect {
-                y: rows[5].y + 1,
+                y: rows[3].y + 1,
                 height: 1,
-                ..rows[5]
+                ..rows[3]
             },
         );
         columns(&row0)
@@ -1606,27 +1608,27 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         if app.unreachable {
             msg = msg.style(status_style(app));
         }
-        frame.render_widget(msg, rows[5]);
-        frame.render_widget(Paragraph::new(key_hints.join("\n")).style(dim), rows[6]);
+        frame.render_widget(msg, rows[3]);
+        frame.render_widget(Paragraph::new(key_hints.join("\n")).style(dim), rows[4]);
         columns(&status_line(app))
     };
     if !takes_input(app)
-        && rows[5].height > 0
-        && first_line_width + 2 + shortcuts_width <= rows[5].width as usize
+        && rows[3].height > 0
+        && first_line_width + 2 + shortcuts_width <= rows[3].width as usize
     {
         let shortcuts = [
             ("/ Search", crossterm::event::KeyCode::Char('/')),
             ("? Help", crossterm::event::KeyCode::Char('?')),
             ("F2 Settings", crossterm::event::KeyCode::F(2)),
         ];
-        let mut x = rows[5].right() - shortcuts_width as u16;
+        let mut x = rows[3].right() - shortcuts_width as u16;
         for (index, (label, code)) in shortcuts.into_iter().enumerate() {
             if index > 0 {
                 frame.render_widget(
                     Paragraph::new(" · ").style(dim),
                     Rect {
                         x,
-                        y: rows[5].y,
+                        y: rows[3].y,
                         width: 3,
                         height: 1,
                     },
@@ -1635,7 +1637,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             }
             let rect = Rect {
                 x,
-                y: rows[5].y,
+                y: rows[3].y,
                 width: label.len() as u16,
                 height: 1,
             };
@@ -2050,43 +2052,15 @@ fn draw_now_playing(
     let dim = Style::default().fg(palette.secondary);
     let player = app.shown_player().cloned();
     let player = player.as_ref();
-    let area = match app.artwork.as_ref().filter(|_| area.height >= 6) {
-        Some(art) => {
-            // Half blocks carry two pixels a cell whatever its real shape.
-            let cell = app.cell.filter(|_| app.renderer.draws_pixels());
-            let (columns, height) = crate::artwork::square(area.width / 3, area.height, cell);
-            let split =
-                Layout::horizontal([Constraint::Length(columns), Constraint::Min(20)]).spacing(2);
-            let parts = split.split(area);
-            if app.renderer.draws_pixels() {
-                // Pixels are written after the cells are flushed, so the region
-                // is only claimed here: left blank so the cell renderer has
-                // nothing to put back over the image on a later frame.
-                app.artwork_area = Some(Rect { height, ..parts[0] });
-            } else {
-                frame.render_widget(
-                    Paragraph::new(art.half_blocks(parts[0].width, parts[0].height)),
-                    parts[0],
-                );
-            }
-            parts[1]
-        }
-        None => area,
+    let where_playing = match player {
+        Some(p) if !p.available => format!("NOW PLAYING · {} · UNAVAILABLE", p.name.to_uppercase()),
+        Some(p) => format!("NOW PLAYING · {}", p.name.to_uppercase()),
+        None => "NO SPEAKER SELECTED".into(),
     };
-    let quality_row = u16::from(!quality.is_empty());
-    let rows = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(quality_row),
-        Constraint::Length(strip),
-        Constraint::Length(spectrum_gap),
-        Constraint::Length(1),
-        Constraint::Length(button_row),
-    ])
-    .split(area);
+    let outer = area;
+    let inner = crate::panes::framed_pane(frame, outer, palette, &where_playing, false);
 
-    // A label row: where it is playing, and how the queue is ordered.
+    // Shuffle/repeat/sleep labels sit on the right of the player's top border.
     let mut order_parts: Vec<(String, crossterm::event::KeyCode)> = Vec::new();
     if !app.queue_id.is_empty() && app.queue_details["is_dynamic"] != true {
         order_parts.push((
@@ -2106,13 +2080,6 @@ fn draw_now_playing(
             crossterm::event::KeyCode::Char('l'),
         ));
     }
-    let where_playing = match player {
-        Some(p) if !p.available => format!("NOW PLAYING · {} · UNAVAILABLE", p.name.to_uppercase()),
-        Some(p) => format!("NOW PLAYING · {}", p.name.to_uppercase()),
-        None => "NO SPEAKER SELECTED".into(),
-    };
-    // A running sleep timer goes before the queue's order, and pushes it out
-    // where both would leave too little room for the speaker's name.
     let order_width: usize = order_parts
         .iter()
         .map(|(label, _)| columns(label))
@@ -2128,7 +2095,7 @@ fn draw_now_playing(
                 Style::default().fg(palette.accent),
             ));
             offset = columns(sleep);
-            let fits = offset + 3 + order_width + 30 <= rows[0].width as usize;
+            let fits = offset + 3 + order_width + 30 <= outer.width as usize;
             if fits && !order_parts.is_empty() {
                 right.push(Span::raw(" · "));
                 offset += 3;
@@ -2149,41 +2116,81 @@ fn draw_now_playing(
             offset += width;
         }
     }
-    let right = Line::from(right);
-    let labels = Layout::horizontal([
-        Constraint::Min(10),
-        Constraint::Length((right.width() as u16).max(24)),
-    ])
-    .split(rows[0]);
-    frame.render_widget(Paragraph::new(where_playing).style(dim), labels[0]);
-    let right_width = right.width() as u16;
-    frame.render_widget(
-        Paragraph::new(right)
-            .style(dim)
-            .alignment(ratatui::layout::Alignment::Right),
-        labels[1],
-    );
-    let start_x = labels[1].right().saturating_sub(right_width);
-    for (offset, width, code) in mode_spots {
-        let spot = Rect {
-            x: start_x.saturating_add(offset as u16),
-            y: labels[1].y,
-            width: width as u16,
-            height: 1,
+    if !right.is_empty() && outer.width > 6 {
+        let mut padded = vec![Span::raw(" ")];
+        padded.extend(right);
+        padded.push(Span::raw(" "));
+        let line = Line::from(padded);
+        let right_width = line.width() as u16;
+        let max_right = outer
+            .width
+            .saturating_sub(columns(&where_playing) as u16 + 6);
+        if right_width <= max_right {
+            let start_x = outer.right().saturating_sub(right_width + 1);
+            let rect = Rect {
+                x: start_x,
+                y: outer.y,
+                width: right_width,
+                height: 1,
+            };
+            frame.render_widget(Paragraph::new(line).style(dim), rect);
+            for (offset, width, code) in mode_spots {
+                let spot = Rect {
+                    x: start_x.saturating_add(1 + offset as u16),
+                    y: outer.y,
+                    width: width as u16,
+                    height: 1,
+                }
+                .intersection(outer);
+                app.mouse.add(spot, Spot::Key(code));
+            }
         }
-        .intersection(labels[1]);
-        app.mouse.add(spot, Spot::Key(code));
     }
+
+    let area = match app.artwork.as_ref().filter(|_| inner.height >= 6) {
+        Some(art) => {
+            // Half blocks carry two pixels a cell whatever its real shape.
+            let cell = app.cell.filter(|_| app.renderer.draws_pixels());
+            let (columns, height) = crate::artwork::square(inner.width / 3, inner.height, cell);
+            let split =
+                Layout::horizontal([Constraint::Length(columns), Constraint::Min(20)]).spacing(2);
+            let parts = split.split(inner);
+            if app.renderer.draws_pixels() {
+                // Pixels are written after the cells are flushed, so the region
+                // is only claimed here: left blank so the cell renderer has
+                // nothing to put back over the image on a later frame.
+                app.artwork_area = Some(Rect { height, ..parts[0] });
+            } else {
+                frame.render_widget(
+                    Paragraph::new(art.half_blocks(parts[0].width, parts[0].height)),
+                    parts[0],
+                );
+            }
+            parts[1]
+        }
+        None => inner,
+    };
+    let quality_row = u16::from(!quality.is_empty());
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(quality_row),
+        Constraint::Length(strip),
+        Constraint::Length(spectrum_gap),
+        Constraint::Length(1),
+        Constraint::Length(button_row),
+    ])
+    .split(area);
 
     // The title carries the most weight on screen, so it scrolls rather than
     // being cut off.
-    let (title, scrolling) = marquee(&app.title, rows[1].width as usize, app.tick);
+    let (title, scrolling) = marquee(&app.title, rows[0].width as usize, app.tick);
     app.scrolling |= scrolling;
     app.mouse
-        .add(rows[1], Spot::Key(crossterm::event::KeyCode::Char(' ')));
+        .add(rows[0], Spot::Key(crossterm::event::KeyCode::Char(' ')));
     frame.render_widget(
         Paragraph::new(title).style(Style::default().add_modifier(Modifier::BOLD)),
-        rows[1],
+        rows[0],
     );
 
     // The chapter sits beside the byline, taking at most half of its room.
@@ -2193,7 +2200,7 @@ fn draw_now_playing(
     let time = if app.duration > 0.0 {
         let left = (app.duration - app.elapsed).max(0.0);
         let full = format!("{short_time} (-{})", duration(left));
-        if columns(&full) + 12 <= rows[2].width as usize {
+        if columns(&full) + 12 <= rows[1].width as usize {
             full
         } else {
             short_time
@@ -2204,19 +2211,19 @@ fn draw_now_playing(
     let time_width = (columns(&time) as u16)
         .saturating_add(2)
         .max(16)
-        .min(rows[2].width.saturating_sub(10));
+        .min(rows[1].width.saturating_sub(10));
     // Measured in columns, not characters: a wide name would otherwise be
     // clipped by the layout instead of ending in an ellipsis.
     let chapter_width = (columns(&chapter) as u16)
         .saturating_add(2)
-        .min(rows[2].width.saturating_sub(time_width) / 2);
+        .min(rows[1].width.saturating_sub(time_width) / 2);
     let chapter = fit_columns(&chapter, chapter_width.saturating_sub(2) as usize);
     let second = Layout::horizontal([
         Constraint::Min(10),
         Constraint::Length(if chapter.is_empty() { 0 } else { chapter_width }),
         Constraint::Length(time_width),
     ])
-    .split(rows[2]);
+    .split(rows[1]);
     frame.render_widget(Paragraph::new(app.artist.clone()).style(dim), second[0]);
     frame.render_widget(
         Paragraph::new(chapter)
@@ -2235,27 +2242,27 @@ fn draw_now_playing(
         let text = (1..=quality.len())
             .rev()
             .map(|parts| quality[..parts].concat())
-            .find(|text| columns(text) <= rows[3].width as usize)
-            .unwrap_or_else(|| fit_columns(&quality[0], rows[3].width as usize));
-        frame.render_widget(Paragraph::new(text).style(dim), rows[3]);
+            .find(|text| columns(text) <= rows[2].width as usize)
+            .unwrap_or_else(|| fit_columns(&quality[0], rows[2].width as usize));
+        frame.render_widget(Paragraph::new(text).style(dim), rows[2]);
     }
     if strip > 0 {
-        let reason = spectrum(app, rows[4].width);
+        let reason = spectrum(app, rows[3].width);
         // Bars follow the audio, not the state of the interface, so this frame
         // is never the last one while they are on screen.
         app.animating |= reason.is_none();
         crate::visualizer::render(
             frame,
-            rows[4],
+            rows[3],
             palette,
             &app.visualizer,
             reason.as_deref(),
             app.spectrum_style,
         );
     }
-    draw_transport(frame, app, rows[6]);
+    draw_transport(frame, app, rows[5]);
     if button_row > 0 {
-        draw_button_row(frame, app, rows[7]);
+        draw_button_row(frame, app, rows[6]);
     }
 }
 
@@ -2412,7 +2419,8 @@ fn draw_transport(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_players(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Players));
     let palette = app.palette;
-    let area = heading(frame, area, palette, "PLAYERS", app.focus == Focus::Players);
+    let area =
+        crate::panes::framed_pane(frame, area, palette, "PLAYERS", app.focus == Focus::Players);
     let area = draw_connection(frame, app, area);
     let items: Vec<ListItem> = app
         .players
@@ -2649,21 +2657,11 @@ fn draw_queue(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         format!("QUEUE · {} OF {}", among.len(), app.queue.len())
     };
-    let heading_row = Rect {
-        height: 1.min(area.height),
-        ..area
-    };
     let focused = app.focus == Focus::Queue;
-    let area = heading(frame, area, palette, &label, focused);
+    let outer = area;
+    let area = crate::panes::framed_pane(frame, outer, palette, &label, focused);
     if !app.queue.is_empty() {
-        heading_filter(
-            frame,
-            app,
-            heading_row,
-            Pane::Queue,
-            focused,
-            columns(&label) + 2,
-        );
+        crate::panes::filter_label(frame, app, outer, Pane::Queue, focused);
     }
     let playing = app.queue_details["current_item"]["queue_item_id"]
         .as_str()
@@ -2725,29 +2723,18 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         format!("SEARCH · {} OF {}", among.len(), app.results.len())
     };
-    let heading_row = Rect {
-        height: 1.min(area.height),
-        ..area
-    };
     let focused = app.focus == Focus::Search || app.editing;
     let full = format!("{BACK} · {label}");
-    let area = heading_back(
-        frame,
-        &app.mouse,
-        palette,
-        area,
-        &label,
-        focused,
-        Some(Spot::Browser),
-    );
+    let outer = area;
+    let area = crate::panes::framed_pane(frame, outer, palette, &full, focused);
+    crate::panes::back(app, outer, Spot::Browser);
     if !app.results.is_empty() && !app.editing {
-        heading_filter(
+        crate::panes::filter_label(
             frame,
             app,
-            heading_row,
+            outer,
             Pane::Search,
             app.focus == Focus::Search && !app.editing,
-            columns(&full) + 2,
         );
     }
     let empty = if !app.results.is_empty() && among.is_empty() {
@@ -2830,24 +2817,7 @@ fn rule(frame: &mut Frame, area: Rect, palette: Palette) {
     );
 }
 
-/// A vertical rule between two columns.
-fn divider(frame: &mut Frame, area: Rect, palette: Palette) {
-    let middle = Rect {
-        x: area.x + area.width / 2,
-        width: 1.min(area.width),
-        ..area
-    };
-    frame.render_widget(
-        Paragraph::new(vec![Line::raw("│"); area.height as usize])
-            .style(Style::default().fg(palette.secondary)),
-        middle,
-    );
-}
-
-/// Draw a pane's heading and return the area left for its content. There are no
-/// boxes anywhere in this interface: a dim label and the space around it do the
-/// separating that borders used to, which is quieter and gives back two columns
-/// and two rows per pane.
+/// Label prefix for panes that navigate back.
 pub(crate) const BACK: &str = "‹ Back";
 
 pub(crate) fn heading_back(
@@ -2870,74 +2840,6 @@ pub(crate) fn heading_back(
     let area = heading(frame, area, palette, &format!("{BACK} · {label}"), active);
     mouse.add(back, spot);
     area
-}
-
-pub(crate) fn heading_filter(
-    frame: &mut Frame,
-    app: &App,
-    heading_row: Rect,
-    pane: Pane,
-    focused: bool,
-    used: usize,
-) {
-    if heading_row.width < 12 || heading_row.height == 0 {
-        return;
-    }
-    let focus = match pane {
-        Pane::Queue => Focus::Queue,
-        Pane::Search => Focus::Search,
-        _ => Focus::Music,
-    };
-    let typing = app.narrowing && focused;
-    let filter = app.filter(focus);
-    let searched = pane == Pane::Music
-        && matches!(
-            app.music.page.target,
-            crate::music::Target::Library {
-                search: Some(_),
-                ..
-            }
-        );
-    let free = (heading_row.width as usize).saturating_sub(used);
-    let label = if typing || !filter.is_empty() {
-        let room = free.max(24).min(heading_row.width as usize);
-        let cursor = if typing { "▏" } else { "" };
-        let around = columns(" Filter:  ✕ ") + usize::from(typing);
-        let mut text = filter;
-        while columns(text) > room.saturating_sub(around) {
-            let mut rest = text.chars();
-            rest.next();
-            text = rest.as_str();
-        }
-        format!(" Filter: {text}{cursor} ✕ ")
-    } else if searched {
-        " Filter ✕ ".into()
-    } else {
-        " F5 Filter ".into()
-    };
-    let width = columns(&label);
-    if !typing && filter.is_empty() && used + width + 2 > heading_row.width as usize {
-        return;
-    }
-    let style = if focused {
-        app.palette.filled()
-    } else if !filter.is_empty() || searched {
-        Style::default()
-            .fg(app.palette.accent)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-            .fg(app.palette.secondary)
-            .add_modifier(Modifier::BOLD)
-    };
-    let shown = (width as u16).min(heading_row.width);
-    let place = Rect {
-        x: heading_row.right() - shown,
-        width: shown,
-        ..heading_row
-    };
-    frame.render_widget(Paragraph::new(label).style(style), place);
-    app.mouse.add(place, Spot::Filter(pane));
 }
 
 pub(crate) fn heading(

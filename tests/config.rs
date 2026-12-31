@@ -191,3 +191,22 @@ fn source_defaults_to_column_and_round_trips() {
     }
     assert!(config::Config::parse("player_id = 'test'\nsource = 'other'").is_err());
 }
+
+#[test]
+fn custom_layout_round_trips_and_validates() {
+    use ma_tui::layout::{LayoutNode, PaneKind};
+    let mut tree = LayoutNode::classic();
+    assert!(tree.swap(PaneKind::Players, PaneKind::Queue));
+    let mut cfg = config::Config::parse("player_id = 'test'").unwrap();
+    cfg.layout = config::Layout::Custom;
+    cfg.custom_layout = Some(tree.clone());
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    let parsed = config::Config::parse(&saved).unwrap();
+    assert_eq!(parsed.layout, config::Layout::Custom);
+    assert_eq!(parsed.custom_layout, Some(tree));
+
+    // Missing browser pane is rejected.
+    let invalid =
+        "player_id = 'test'\nlayout = 'custom'\n[custom_layout]\ntype = 'pane'\npane = 'queue'\n";
+    assert!(config::Config::parse(invalid).is_err());
+}
