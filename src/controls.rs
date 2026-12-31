@@ -136,11 +136,12 @@ pub struct Entry {
 }
 
 /// Headings in the order they are shown; entries keep their order within one.
-const SECTIONS: [&str; 12] = [
-    PLAYBACK, CHAPTERS, BOOKMARKS, VOLUME, QUEUE, GROUPING, SOURCES, OPTIONS, SLEEP, MEDIA,
+const SECTIONS: [&str; 13] = [
+    PLAYBACK, GO_TO, CHAPTERS, BOOKMARKS, VOLUME, QUEUE, GROUPING, SOURCES, OPTIONS, SLEEP, MEDIA,
     PLAYLISTS, NEW,
 ];
 const PLAYBACK: &str = "Playback";
+pub(crate) const GO_TO: &str = "Go to";
 const CHAPTERS: &str = "Chapters";
 pub(crate) const BOOKMARKS: &str = "Bookmarks";
 const VOLUME: &str = "Volume";
@@ -314,6 +315,7 @@ impl Menu {
                 Action::Seek(crate::chapters::seek_point(chapter)),
             );
         }
+        menu.entries.extend(crate::music::playing_links(app));
         menu.entries.extend(crate::bookmarks::entries(app));
         if let Some(powered) = p["powered"].as_bool() {
             menu.player_command(
@@ -886,6 +888,11 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
                 return Action::None;
             }
             app.menu = None;
+            if let Action::Open(link) = action {
+                app.focus = crate::ui::Focus::Music;
+                app.content = crate::ui::Focus::Music;
+                return app.music.follow_link(link);
+            }
             app.music.edit_sent(&action);
             // The pane opens at once; the read fills it in.
             if let Action::LoadDetails { uri, title } = &action {

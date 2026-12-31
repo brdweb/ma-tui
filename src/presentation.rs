@@ -345,6 +345,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                         .into_iter()
                         .map(|t| TrackView {
                             id: t.id,
+                            media: t.media,
                             title: display(t.title),
                             artist: display(t.artist),
                             duration: t.duration,
@@ -427,7 +428,7 @@ pub fn apply(app: &mut App, event: Update) -> Option<crate::ui::Action> {
                     media.in_library = false;
                 }
             }
-            for result in &mut app.results {
+            for result in app.results.iter_mut().chain(&mut app.queue) {
                 let Some(media) = &mut result.media else {
                     continue;
                 };
