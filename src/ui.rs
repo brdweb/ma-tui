@@ -216,10 +216,7 @@ impl App {
             self.status = "This item has no seekable duration".into();
             return Action::None;
         }
-        self.elapsed = (self.elapsed + delta).clamp(0.0, self.duration);
-        // Keep running from the new position rather than the old snapshot.
-        self.elapsed_at = Some(std::time::Instant::now());
-        Action::Seek(self.elapsed)
+        self.seek_to(self.elapsed + delta)
     }
 
     /// Move to the previous or next chapter of the playing item, from the
@@ -255,9 +252,88 @@ impl App {
         } else {
             position.max(0.0)
         };
+        let now = std::time::Instant::now();
         self.elapsed = position;
-        self.elapsed_at = Some(std::time::Instant::now());
+        self.elapsed_at = Some(now);
+        self.held = None;
+        self.sought = Some(Sought {
+            when: now,
+            refused: None,
+        });
         Action::Seek(position)
+    }
+
+    /// Take the position the server gives, which was right at `at`. Just after
+    /// a seek it can still be the one from before it, or that of a player that
+    /// starts over; going there and back would be seen.
+    pub fn take_position(&mut self, elapsed: f64, at: std::time::Instant) {
+        const NEAR: f64 = 2.5;
+        if let Some(sought) = &mut self.sought {
+            if (elapsed + at.elapsed().as_secs_f64() - self.elapsed).abs() > NEAR {
+                // From before the seek it says nothing about it.
+                if at >= sought.when {
+                    sought.refused = Some((elapsed, at));
+                }
+                return;
+            }
+            sought.refused = None;
+        } else if self.playing_now()
+            && self.queue_details["current_item"].is_object()
+            && elapsed < STARTING
+            && self.elapsed - elapsed - at.elapsed().as_secs_f64() > NEAR
+            && self.queue_details["repeat_mode"] != "one"
+        {
+            // The server starts to count before it says that another track
+            // plays. Until then this would show the one before from its top.
+            let since = self
+                .held
+                .map_or_else(std::time::Instant::now, |held| held.since);
+            self.held = Some(Held { since, elapsed, at });
+            return;
+        }
+        self.held = None;
+        self.elapsed = elapsed;
+        self.elapsed_at = Some(at);
+    }
+
+    /// Another item plays: what was known of the position is over.
+    pub fn forget_position(&mut self) {
+        self.elapsed = 0.0;
+        self.sought = None;
+        self.held = None;
+        self.skipped = None;
+    }
+
+    /// Believe that the same track started over once no other one followed.
+    /// Returns whether that changed anything.
+    pub fn expire_held(&mut self, now: std::time::Instant) -> bool {
+        // Loading what was skipped to can take the server a while.
+        let skipped = self.skipped.is_some_and(|at| {
+            now.saturating_duration_since(at) < std::time::Duration::from_secs(10)
+        });
+        let over = |held: &mut Held| now.saturating_duration_since(held.since).as_secs() >= 3;
+        if skipped {
+            return false;
+        }
+        let Some(held) = self.held.take_if(over) else {
+            return false;
+        };
+        self.elapsed = held.elapsed;
+        self.elapsed_at = Some(held.at);
+        true
+    }
+
+    /// Believe the server again some time after a seek, also if that did not
+    /// lead where it should. Returns whether that changed anything.
+    pub fn expire_seek(&mut self, now: std::time::Instant) -> bool {
+        const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
+        let settled = |sought: &mut Sought| now.saturating_duration_since(sought.when) >= SETTLED;
+        let Some((elapsed, at)) = self.sought.take_if(settled).and_then(|old| old.refused) else {
+            return false;
+        };
+        self.elapsed = elapsed;
+        self.elapsed_at = Some(at);
+        true
     }
 
     /// Whether the selected speaker reports that it is playing.
@@ -267,12 +343,17 @@ impl App {
         })
     }
 
+    /// Whether the selected speaker or its queue reports that it is playing.
+    fn playing_now(&self) -> bool {
+        self.playing() || self.queue_details["state"] == "playing"
+    }
+
     /// The displayed position at `now`, carrying it forward while playing.
     pub fn position_at(&self, now: std::time::Instant) -> f64 {
         let Some(anchor) = self.elapsed_at else {
             return self.elapsed;
         };
-        if !self.playing() || !self.elapsed.is_finite() {
+        if self.held.is_some() || !self.playing_now() || !self.elapsed.is_finite() {
             return self.elapsed;
         }
         let elapsed = self.elapsed + now.saturating_duration_since(anchor).as_secs_f64();
@@ -641,7 +722,7 @@ impl App {
                     self.queue_details = serde_json::Value::Null;
                     self.title = "Loading queue…".into();
                     self.artist.clear();
-                    self.elapsed = 0.0;
+                    self.forget_position();
                     self.elapsed_at = None;
                     self.duration = 0.0;
                     self.forget_queue_error();
@@ -838,6 +919,25 @@ pub enum Focus {
     Search,
 }
 
+/// Seconds within which a position can be that of a track that just started.
+/// A crossfade does not begin at its very start.
+pub const STARTING: f64 = 20.0;
+
+/// See `App::take_position`.
+#[derive(Clone, Copy)]
+pub struct Held {
+    since: std::time::Instant,
+    elapsed: f64,
+    at: std::time::Instant,
+}
+
+/// A seek that was just made.
+pub struct Sought {
+    when: std::time::Instant,
+    /// The last position that did not fit it, and when that was right.
+    refused: Option<(f64, std::time::Instant)>,
+}
+
 pub struct App {
     pub music: crate::music::Browser,
     /// Decoded local samples, when MA-TUI itself is a speaker this run.
@@ -867,6 +967,12 @@ pub struct App {
     /// When `elapsed` was last set, so the position can be carried forward
     /// between snapshots. `None` means there is nothing to carry.
     pub elapsed_at: Option<std::time::Instant>,
+    /// The seek made last, for as long as positions may not know of it.
+    pub sought: Option<Sought>,
+    /// A position near the start that waits for the track it belongs to.
+    pub held: Option<Held>,
+    /// When the next track was asked for.
+    pub skipped: Option<std::time::Instant>,
     pub duration: f64,
     /// The running sleep timer as shown, kept up to date by `count_down`.
     pub sleep: Option<String>,
@@ -951,6 +1057,9 @@ impl Default for App {
             artist: "Select a player and press Enter".into(),
             elapsed: 0.0,
             elapsed_at: None,
+            sought: None,
+            held: None,
+            skipped: None,
             duration: 0.0,
             sleep: None,
             status: "Disconnected".into(),

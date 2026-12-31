@@ -223,6 +223,16 @@ async fn events_route_by_queue_and_a_position_needs_no_request() {
         settled,
         "a position costs no request"
     );
+    // At the start of a track it may be another one.
+    feed.send(Event::Elapsed("q1".into(), 0.4)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !matches!(
+            controller.updates.recv().await,
+            Some(Update::Queue(_, Ok(_)))
+        ) {}
+    })
+    .await
+    .expect("the queue is read again");
 
     tokio::time::timeout(Duration::from_secs(2), controller.shutdown())
         .await

@@ -95,7 +95,9 @@ else:
     theme.parent.mkdir(parents=True)
     theme.write_text("background='#010203'\nforeground='#eeeeee'\naccent='#ff0000'\n")
     env = dict(os.environ, TERM='xterm-256color', PATH=f'{tmp}:'+os.environ['PATH'],
-               FIXTURE_KEYRING=str(tmp/'keyring'), XDG_STATE_HOME=str(tmp/'state'))
+               FIXTURE_KEYRING=str(tmp/'keyring'), XDG_STATE_HOME=str(tmp/'state'),
+               # Not the palette of whoever runs this.
+               XDG_CONFIG_HOME=str(tmp/'config'))
     env.pop('MA_TUI_TOKEN',None)
     env.pop('MATUI_TOKEN',None)
     env.pop('NO_COLOR',None)

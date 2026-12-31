@@ -138,6 +138,8 @@ pub fn run(
         // them, but only a whole second changes anything a viewer can see.
         let second = app.elapsed as u64;
         app.advance(std::time::Instant::now());
+        dirty |= app.expire_seek(std::time::Instant::now());
+        dirty |= app.expire_held(std::time::Instant::now());
         dirty |= app.elapsed as u64 != second;
         // Only a whole second of this changes what is shown, too.
         let unix = std::time::SystemTime::now()
