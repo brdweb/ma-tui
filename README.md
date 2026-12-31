@@ -159,6 +159,10 @@ it, `"play_from_here"` also queues what follows it in an album or playlist,
 `"play_next"` puts it after the current item and `"add_to_queue"` at the end.
 **P** and a right-click always open the menu.
 
+`library_hidden` leaves entries out of the library, for example
+`["audiobooks", "favorite_radio"]`. **F2** lists them all under **Shown in the
+library**.
+
 Select a speaker with Enter, then browse the **Music** pane. Home opens with
 **Continue listening**, **Unplayed podcasts**, **Recently added**, **Recently
 played**, favorite tracks, albums, artists, playlists and radio, then the
@@ -217,7 +221,7 @@ playback.
 | ? / F1 | Open playback/player controls |
 | F2 | Settings; playback goes on |
 | r | Reload the music listing, or refresh player/queue state |
-| q / Ctrl-C | Quit and restore terminal |
+| q / Ctrl-C | Quit and restore terminal; with `confirm_quit = true`, **q** asks first: **y** or Enter quits, **n** or Esc stays |
 
 Press **x** on an available, playable track in Music or Search to toggle its
 selection mark; albums, playlists and folders cannot be selected. **A** opens a

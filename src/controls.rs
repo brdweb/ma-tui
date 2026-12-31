@@ -141,6 +141,7 @@ const SECTIONS: [&str; 13] = [
     PLAYLISTS, NEW,
 ];
 const PLAYBACK: &str = "Playback";
+const QUIT: &str = "Quit MA-TUI?";
 pub(crate) const GO_TO: &str = "Go to";
 const CHAPTERS: &str = "Chapters";
 pub(crate) const BOOKMARKS: &str = "Bookmarks";
@@ -193,6 +194,37 @@ impl Menu {
             filtering: false,
             item,
         })
+    }
+
+    /// Whether to quit. What was asked for is what Enter does here: nothing is
+    /// lost by it.
+    pub(crate) fn quit(app: &App) -> Self {
+        let playing = app.local_endpoint.as_deref().is_some_and(|endpoint| {
+            app.players.iter().any(|player| {
+                player.state == "playing" && crate::presentation::matches_endpoint(player, endpoint)
+            })
+        });
+        let quit = if playing {
+            "Quit (y) · stops the music on this computer"
+        } else {
+            "Quit (y)"
+        };
+        let entry = |label: &str, action| Entry {
+            section: QUIT,
+            label: label.into(),
+            action,
+        };
+        Self {
+            prompt: None,
+            error: String::new(),
+            player: None,
+            title: "Quit".into(),
+            entries: vec![entry(quit, Action::Quit), entry("Stay (n)", Action::None)],
+            cursor: 0,
+            filter: String::new(),
+            filtering: false,
+            item: String::new(),
+        }
     }
 
     /// Entry indices matching the filter, case-insensitively.
@@ -831,6 +863,21 @@ pub fn key(app: &mut App, key: KeyEvent) -> Action {
         return Action::None;
     }
     let last = menu.visible().len().saturating_sub(1);
+    if menu.entries.iter().any(|entry| entry.section == QUIT) {
+        // Leaving needs neither the server nor a speaker.
+        let quits = menu
+            .selected()
+            .is_some_and(|entry| entry.action == Action::Quit);
+        match key.code {
+            KeyCode::Char('y' | 'Y') => return Action::Quit,
+            KeyCode::Enter if quits => return Action::Quit,
+            KeyCode::Char('n' | 'N') | KeyCode::Enter => {
+                app.menu = None;
+                return Action::None;
+            }
+            _ => {}
+        }
+    }
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') | KeyCode::F(1) => {
             app.menu = None;

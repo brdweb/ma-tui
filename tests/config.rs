@@ -125,3 +125,25 @@ fn spectrum_off_round_trips() {
         config::Spectrum::Off
     );
 }
+
+#[test]
+fn confirm_quit_and_library_hidden_round_trip() {
+    use config::LibraryEntry;
+    let defaults = config::Config::parse("player_id = 'test'").unwrap();
+    assert!(!defaults.confirm_quit);
+    assert!(defaults.library_hidden.is_empty());
+    let cfg = config::Config::parse(
+        "player_id = 'test'\nconfirm_quit = true\nlibrary_hidden = ['audiobooks', 'favorite_radio']",
+    )
+    .unwrap();
+    assert!(cfg.confirm_quit);
+    assert_eq!(
+        cfg.library_hidden,
+        [LibraryEntry::Audiobooks, LibraryEntry::FavoriteRadio]
+    );
+    let saved = toml::to_string_pretty(&cfg).unwrap();
+    let parsed = config::Config::parse(&saved).unwrap();
+    assert!(parsed.confirm_quit);
+    assert_eq!(parsed.library_hidden, cfg.library_hidden);
+    assert!(config::Config::parse("player_id = 'test'\nlibrary_hidden = ['nonsense']").is_err());
+}
