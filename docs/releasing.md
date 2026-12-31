@@ -119,6 +119,35 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 2.0.0 preparation (2026-12-30)
+
+2.0.0 adds the optional bordered `panes` layout (`layout = "panes"`, keeping
+`classic` as the default), optional mouse support (`mouse = true`, off by
+default, both exposed in F2 settings), **Appears on** artist albums on Music
+Assistant 2.11+, online provider fallback for library track lyrics (with a 90s
+timeout), persistent search text with `Ctrl-U` clear, returning to search
+results on `Esc`/`Backspace`, clearing stale queue errors, server-measured
+playback position with HTTP `Date` skew adjustment and MPRIS snapshot advance,
+Sendspin 1.0 message-name translation for Music Assistant 2.11+, `client/goodbye`
+on quit/SIGTERM/SIGHUP with closed-PTY handling, single-speaker locking with
+MPRIS handoff across running copies, direct `rustix` (`event`), and locked
+dependency updates (`tokio` 1.55.0, `zbus` 6.10.0, `uuid` 1.30.0, `zune-jpeg`
+0.5.19).
+
+### Candidate evidence
+
+- Built on Arch Linux with `rustc 1.99.1 (58cf8f9c3 2026-10-13)`. `cargo fmt
+  --check` and strict Clippy passed, `402` tests passed with `14` ignored
+  hardware/keyring/preview tests, and `tests/packaging_build_input.py` passed
+  (`13` tests).
+- The optimized `ma-tui 2.0.0` binary passed all six native PTY fixtures
+  (`terminal_smoke.py`, `terminal_smoke.py sigterm`, `terminal_smoke.py hangup`,
+  `connected_smoke.py`, `settings_smoke.py`, and `settings_smoke.py token`)
+  detached from the parent controlling tty (`setsid -w`).
+- `cargo audit` and final release artifact packaging (`MA_TUI_CI_BUILD`, Arch
+  container verification, Flatpak verification, and `packaging/release.py`) wait
+  on the main-branch CI run after merging.
+
 ## 1.4.0 publication (2026-12-25)
 
 - Published [v1.4.0](https://github.com/brdweb/ma-tui/releases/tag/v1.4.0)

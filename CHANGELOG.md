@@ -1,5 +1,61 @@
 # Changelog
 
+## 2.0.0 — 2026-12-30
+
+### Interface
+
+- Add an optional `layout = "panes"` layout (also in F2 settings; `classic`
+  remains the default) with bordered panes, one line per item in columnar
+  tables, a library and players sidebar, a six-row play bar at the bottom, and
+  a dedicated queue column on wide terminals (`>= 150` columns).
+- Add optional mouse support (`mouse = true` or **Mouse** in F2 settings; off
+  by default so plain terminal text selection keeps working): click to select
+  and open, single-click navigation in the `panes` sidebar, scroll wheel over
+  lists and volume over the player, click the progress bar to seek, click the
+  play state to toggle playback, and right-click for the playback menu.
+- Keep pane key hints visible on menus, details/lyrics, and library filters
+  when `key_hints = false`, show non-placeholder folder details (such as album
+  counts) in the `panes` layout, and keep the first menu section heading
+  visible when reopening a menu.
+- Keep the previous search query when pressing `/` again (`Ctrl-U` clears it),
+  and return to search results on `Esc` or `Backspace` from pages opened out of
+  search results without piling up history.
+- Clear stale queue errors from the status line once the queue loads or another
+  player is selected.
+
+### Music and lyrics
+
+- Add **Appears on** below **Top tracks** on library artist pages for Music
+  Assistant 2.11+ (API schema `>= 133`), showing the album count and opening
+  the list of albums the artist appears on.
+- Fall back to an available provider mapping when looking up lyrics for a
+  library track whose cached server lyrics are empty, and raise the lyrics
+  request timeout to 90 seconds to accommodate LRCLIB rate limiting.
+
+### Playback, local audio, and MPRIS
+
+- Count playing queue positions from `elapsed_time_last_updated` adjusted for
+  clock skew via HTTP `Date` headers, and advance the measured position before
+  taking MPRIS snapshots so desktop players do not see spurious backward seeks.
+- Translate legacy `sendspin` 0.4.0 message names (`state` → `available`,
+  `static_delay_ms` → `output_delay_ms`, moving `supported_commands` to
+  `client/state`) for Music Assistant 2.11+ (API schema `>= 133`) via
+  `src/sendspin_wire.rs`.
+- Send `client/goodbye` when quitting, receiving `SIGTERM`/`SIGHUP`, or when
+  the controlling terminal closes, and detect closed terminals with `poll`
+  (`rustix`) plus a 5-second watchdog so crossterm does not spin on a gone PTY.
+- Enforce a single local-speaker instance per `player_id` using an
+  `XDG_RUNTIME_DIR` lock (shared across Flatpak instances under
+  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID`), letting additional copies act as remote
+  controls and take over audio and MPRIS when the first copy exits.
+
+### Dependencies
+
+- Add direct dependency `rustix` 1 (`event` feature, already present in the
+  locked graph).
+- Update `tokio` to 1.55.0, `zbus` to 6.10.0, `uuid` to 1.30.0, and `zune-jpeg`
+  to 0.5.19.
+
 ## 1.4.0 — 2026-12-25
 
 ### Album art
