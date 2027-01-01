@@ -740,15 +740,25 @@ fn queue_clear_requires_the_focused_active_queue_and_available_speaker() {
         name: "clear",
         args: json!({}),
     });
-    assert_eq!(app.key(search_key(KeyCode::Char('c'))), clear);
+    // Pressing `c` opens the confirmation modal with Cancel selected by default.
+    assert_eq!(app.key(search_key(KeyCode::Char('c'))), ui::Action::None);
+    assert!(app
+        .menu
+        .as_ref()
+        .is_some_and(ma_tui::controls::Menu::is_modal));
+    assert_eq!(app.key(search_key(KeyCode::Down)), ui::Action::None);
+    assert_eq!(app.key(search_key(KeyCode::Enter)), clear);
     app.focus = ui::Focus::Music;
     assert_eq!(app.key(search_key(KeyCode::Char('c'))), ui::Action::None);
+    assert!(app.menu.is_none());
     app.focus = ui::Focus::Queue;
     app.selected_id = None;
     assert_eq!(app.key(search_key(KeyCode::Char('c'))), ui::Action::None);
+    assert!(app.menu.is_none());
     app.selected_id = Some("speaker".into());
     app.connected = false;
     assert_eq!(app.key(search_key(KeyCode::Char('c'))), ui::Action::None);
+    assert!(app.menu.is_none());
 
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 16)).unwrap();
     terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();

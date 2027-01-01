@@ -206,7 +206,8 @@ impl Controller {
             let mut editing = Pending::default();
             // The cover only changes when the item does, so it is fetched then
             // rather than on every queue read.
-            let (mut covering, mut cover) = (Pending::default(), String::new());
+            let (mut covering, mut cover): (Pending, Option<crate::artwork::Source>) =
+                (Pending::default(), None);
             // Chapters likewise belong to the item, not to the snapshot.
             let (mut chaptering, mut chaptered) = (Pending::default(), String::new());
             // One mapping lookup per item; a newer change for it replaces the older.
@@ -463,15 +464,14 @@ impl Controller {
                         let next = queue
                             .as_ref()
                             .ok()
-                            .and_then(|q| crate::artwork::proxy_id(&q.details["current_item"]))
-                            .unwrap_or_default();
+                            .and_then(|q| crate::artwork::source(&q.details["current_item"]));
                         if next != cover {
                             cover = next.clone();
                             let (api, tx) = (api.clone(), tx.clone());
                             covering.replace(tokio::spawn(async move {
-                                let art = match next.is_empty() {
-                                    true => None,
-                                    false => api.artwork(&next, pixels).await.ok(),
+                                let art = match next {
+                                    None => None,
+                                    Some(source) => api.artwork_source(&source, pixels).await.ok(),
                                 };
                                 let _ = tx.send(Update::Artwork(art)).await;
                             }));

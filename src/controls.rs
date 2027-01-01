@@ -574,12 +574,18 @@ impl Menu {
                     );
                 }
             }
-            menu.queue_command(
+            menu.add(
                 QUEUE,
-                id,
                 "Clear queue and stop playback".into(),
-                "clear",
-                json!({}),
+                Action::Confirm {
+                    title: "Clear queue".into(),
+                    yes: "Clear queue and stop playback".into(),
+                    action: Box::new(Action::Command(Command::Queue {
+                        id: id.to_owned(),
+                        name: "clear",
+                        args: json!({}),
+                    })),
+                },
             );
             if !app.queue.is_empty() {
                 menu.input(

@@ -1041,14 +1041,22 @@ impl App {
             KeyCode::Char('c') if self.focus == Focus::Queue && key.modifiers.is_empty() => {
                 if self.queue_id.trim().is_empty() {
                     self.status = "No active queue for this player yet".into();
-                    Action::None
                 } else {
-                    Action::Command(crate::controls::Command::Queue {
-                        id: self.queue_id.clone(),
-                        name: "clear",
-                        args: serde_json::json!({}),
-                    })
+                    self.menu = crate::controls::Menu::ask(
+                        self.selected_id.clone(),
+                        String::new(),
+                        Action::Confirm {
+                            title: "Clear queue".into(),
+                            yes: "Clear queue and stop playback".into(),
+                            action: Box::new(Action::Command(crate::controls::Command::Queue {
+                                id: self.queue_id.clone(),
+                                name: "clear",
+                                args: serde_json::json!({}),
+                            })),
+                        },
+                    );
                 }
+                Action::None
             }
             KeyCode::Char(' ') | KeyCode::Char('p') => Action::Toggle,
             KeyCode::Char('n') | KeyCode::Char('>') | KeyCode::Char('.') => Action::Next,
@@ -2244,7 +2252,7 @@ fn draw_now_playing(
         }
     }
 
-    let area = match app.artwork.as_ref().filter(|_| inner.height >= 6) {
+    let area = match app.artwork.as_ref().filter(|_| inner.height >= 4) {
         Some(art) => {
             // Half blocks carry two pixels a cell whatever its real shape.
             let cell = app.cell.filter(|_| app.renderer.draws_pixels());

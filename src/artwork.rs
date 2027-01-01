@@ -555,12 +555,23 @@ pub fn square(columns: u16, rows: u16, cell: Option<(u16, u16)>) -> (u16, u16) {
     }
 }
 
+/// How to request a cover from Music Assistant's `/imageproxy`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Short alphanumeric proxy id served at `/imageproxy/<id>`.
+    ProxyId(String),
+    /// Standard `MediaItemImage` path + provider served at `/imageproxy?path=...&provider=...`.
+    Path { path: String, provider: String },
+}
+
 /// The proxy URL for a cover, asking for the smallest served size that has at
 /// least `pixels` a side.
 pub fn url(server: &str, proxy_id: &str, pixels: u16) -> Result<String> {
-    if proxy_id.is_empty() || !proxy_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(anyhow!("Invalid artwork id"));
-    }
+    source_url(server, &Source::ProxyId(proxy_id.to_owned()), pixels)
+}
+
+/// The `/imageproxy` URL for any supported [`Source`].
+pub fn source_url(server: &str, source: &Source, pixels: u16) -> Result<String> {
     let mut url = url::Url::parse(server).map_err(|_| anyhow!("Invalid server URL"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err(anyhow!("Invalid server URL"));
@@ -570,28 +581,73 @@ pub fn url(server: &str, proxy_id: &str, pixels: u16) -> Result<String> {
         .find(|size| **size >= pixels)
         .copied()
         .unwrap_or(1024);
-    url.set_path(&format!(
-        "{}/imageproxy/{proxy_id}",
-        url.path().trim_end_matches('/')
-    ));
-    url.set_query(Some(&format!("size={size}&fmt=jpg")));
+    let base_path = url.path().trim_end_matches('/').to_owned();
+    match source {
+        Source::ProxyId(proxy_id) => {
+            if proxy_id.is_empty() || !proxy_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err(anyhow!("Invalid artwork id"));
+            }
+            url.set_path(&format!("{base_path}/imageproxy/{proxy_id}"));
+            url.set_query(Some(&format!("size={size}&fmt=jpg")));
+        }
+        Source::Path { path, provider } => {
+            if path.trim().is_empty() || provider.trim().is_empty() {
+                return Err(anyhow!("Invalid artwork source"));
+            }
+            url.set_path(&format!("{base_path}/imageproxy"));
+            url.query_pairs_mut()
+                .clear()
+                .append_pair("path", path)
+                .append_pair("provider", provider)
+                .append_pair("size", &size.to_string())
+                .append_pair("fmt", "jpg");
+        }
+    }
     Ok(url.into())
 }
 
-/// The cover for a queue item, wherever the server put it. A queue item may
-/// carry the image on its media item's metadata or directly as a mapping.
+fn image_source(image: &serde_json::Value) -> Option<Source> {
+    if let Some(id) = image["proxy_id"].as_str().filter(|id| !id.is_empty()) {
+        return Some(Source::ProxyId(id.to_owned()));
+    }
+    let path = image["path"].as_str().filter(|s| !s.trim().is_empty())?;
+    let provider = image["provider"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())?;
+    Some(Source::Path {
+        path: path.to_owned(),
+        provider: provider.to_owned(),
+    })
+}
+
+fn from_images(images: &serde_json::Value) -> Option<Source> {
+    let list = images.as_array()?;
+    list.iter()
+        .find(|img| img["type"].as_str() == Some("thumb"))
+        .and_then(image_source)
+        .or_else(|| list.iter().find_map(image_source))
+}
+
+/// The cover for a queue item, wherever the server put it. Supports both
+/// `proxy_id` and standard `MediaItemImage` (`path` + `provider`), falling back
+/// to the parent album or podcast cover when an item has none of its own.
+pub fn source(item: &serde_json::Value) -> Option<Source> {
+    from_images(&item["media_item"]["metadata"]["images"])
+        .or_else(|| image_source(&item["media_item"]["image"]))
+        .or_else(|| from_images(&item["media_item"]["album"]["metadata"]["images"]))
+        .or_else(|| image_source(&item["media_item"]["album"]["image"]))
+        .or_else(|| from_images(&item["media_item"]["podcast"]["metadata"]["images"]))
+        .or_else(|| image_source(&item["media_item"]["podcast"]["image"]))
+        .or_else(|| from_images(&item["metadata"]["images"]))
+        .or_else(|| image_source(&item["image"]))
+}
+
+/// The cover proxy id for a queue item, when the server provides one.
 pub fn proxy_id(item: &serde_json::Value) -> Option<String> {
-    let candidates = [
-        &item["media_item"]["metadata"]["images"][0],
-        &item["media_item"]["image"],
-        &item["metadata"]["images"][0],
-        &item["image"],
-    ];
-    candidates
-        .into_iter()
-        .filter_map(|image| image["proxy_id"].as_str())
-        .find(|id| !id.is_empty())
-        .map(str::to_owned)
+    match source(item) {
+        Some(Source::ProxyId(id)) => Some(id),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -616,5 +672,51 @@ mod tests {
 
         let (w, h, data) = solid(15, 17).notification_rgba(256).unwrap();
         assert_eq!((w, h, data.len()), (15, 17, 15 * 17 * 4));
+    }
+
+    #[test]
+    fn resolves_path_and_provider_images_when_proxy_id_is_absent() {
+        let item = serde_json::json!({
+            "image": {
+                "type": "thumb",
+                "path": "https://cdn.example.com/cover.jpg",
+                "provider": "pinepods",
+                "remotely_accessible": true
+            }
+        });
+        let found = source(&item).unwrap();
+        assert_eq!(
+            found,
+            Source::Path {
+                path: "https://cdn.example.com/cover.jpg".into(),
+                provider: "pinepods".into(),
+            }
+        );
+        let built = source_url("http://ma.local:8095", &found, 512).unwrap();
+        assert_eq!(
+            built,
+            "http://ma.local:8095/imageproxy?path=https%3A%2F%2Fcdn.example.com%2Fcover.jpg&provider=pinepods&size=512&fmt=jpg"
+        );
+
+        // Prefers thumb over fanart in metadata.images and falls back to podcast cover.
+        let episode = serde_json::json!({
+            "media_item": {
+                "podcast": {
+                    "metadata": {
+                        "images": [
+                            {"type": "fanart", "path": "https://cdn.example.com/bg.jpg", "provider": "pinepods"},
+                            {"type": "thumb", "path": "https://cdn.example.com/pod.jpg", "provider": "pinepods"}
+                        ]
+                    }
+                }
+            }
+        });
+        assert_eq!(
+            source(&episode),
+            Some(Source::Path {
+                path: "https://cdn.example.com/pod.jpg".into(),
+                provider: "pinepods".into(),
+            })
+        );
     }
 }
