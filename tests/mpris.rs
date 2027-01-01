@@ -54,7 +54,7 @@ fn selected_playing_player_maps_to_mpris_snapshot() {
     assert_eq!(now.loop_status, Some(LoopStatus::Track));
     assert_eq!(
         now.art_url.as_deref(),
-        Some("https://ma.example:8095/imageproxy/cover123?size=256&fmt=jpg")
+        Some("https://ma.example:8095/imageproxy/cover123?size=256&fmt=jpeg")
     );
 }
 

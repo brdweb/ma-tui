@@ -80,16 +80,16 @@ fn the_proxy_url_asks_for_a_served_size_and_refuses_an_unsafe_id() {
     // still asks for 80 rather than an arbitrary number.
     assert_eq!(
         url("http://host:8095", "abc123", 24).unwrap(),
-        "http://host:8095/imageproxy/abc123?size=80&fmt=jpg"
+        "http://host:8095/imageproxy/abc123?size=80&fmt=jpeg"
     );
     assert_eq!(
         url("http://host:8095", "abc123", 200).unwrap(),
-        "http://host:8095/imageproxy/abc123?size=256&fmt=jpg"
+        "http://host:8095/imageproxy/abc123?size=256&fmt=jpeg"
     );
     // A reverse-proxy prefix survives, as it does for the API and the socket.
     assert_eq!(
         url("https://host/music/", "abc", 24).unwrap(),
-        "https://host/music/imageproxy/abc?size=80&fmt=jpg"
+        "https://host/music/imageproxy/abc?size=80&fmt=jpeg"
     );
     // The id goes into a URL path, so it is never taken on trust.
     for bad in ["", "../../etc/passwd", "a/b", "a?b", "a b", "a#b"] {

@@ -588,7 +588,7 @@ pub fn source_url(server: &str, source: &Source, pixels: u16) -> Result<String> 
                 return Err(anyhow!("Invalid artwork id"));
             }
             url.set_path(&format!("{base_path}/imageproxy/{proxy_id}"));
-            url.set_query(Some(&format!("size={size}&fmt=jpg")));
+            url.set_query(Some(&format!("size={size}&fmt=jpeg")));
         }
         Source::Path { path, provider } => {
             if path.trim().is_empty() || provider.trim().is_empty() {
@@ -600,16 +600,20 @@ pub fn source_url(server: &str, source: &Source, pixels: u16) -> Result<String> 
                 .append_pair("path", path)
                 .append_pair("provider", provider)
                 .append_pair("size", &size.to_string())
-                .append_pair("fmt", "jpg");
+                .append_pair("fmt", "jpeg");
         }
     }
     Ok(url.into())
 }
 
-fn image_source(image: &serde_json::Value) -> Option<Source> {
-    if let Some(id) = image["proxy_id"].as_str().filter(|id| !id.is_empty()) {
-        return Some(Source::ProxyId(id.to_owned()));
-    }
+fn image_proxy_id(image: &serde_json::Value) -> Option<Source> {
+    image["proxy_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(|id| Source::ProxyId(id.to_owned()))
+}
+
+fn image_path(image: &serde_json::Value) -> Option<Source> {
     let path = image["path"].as_str().filter(|s| !s.trim().is_empty())?;
     let provider = image["provider"]
         .as_str()
@@ -620,26 +624,41 @@ fn image_source(image: &serde_json::Value) -> Option<Source> {
     })
 }
 
-fn from_images(images: &serde_json::Value) -> Option<Source> {
+fn from_images(
+    images: &serde_json::Value,
+    extract: fn(&serde_json::Value) -> Option<Source>,
+) -> Option<Source> {
     let list = images.as_array()?;
     list.iter()
         .find(|img| img["type"].as_str() == Some("thumb"))
-        .and_then(image_source)
-        .or_else(|| list.iter().find_map(image_source))
+        .and_then(extract)
+        .or_else(|| list.iter().find_map(extract))
 }
 
-/// The cover for a queue item, wherever the server put it. Supports both
-/// `proxy_id` and standard `MediaItemImage` (`path` + `provider`), falling back
-/// to the parent album or podcast cover when an item has none of its own.
+fn search_slots(
+    item: &serde_json::Value,
+    extract: fn(&serde_json::Value) -> Option<Source>,
+) -> Option<Source> {
+    from_images(&item["media_item"]["metadata"]["images"], extract)
+        .or_else(|| extract(&item["media_item"]["image"]))
+        .or_else(|| from_images(&item["media_item"]["album"]["metadata"]["images"], extract))
+        .or_else(|| extract(&item["media_item"]["album"]["image"]))
+        .or_else(|| {
+            from_images(
+                &item["media_item"]["podcast"]["metadata"]["images"],
+                extract,
+            )
+        })
+        .or_else(|| extract(&item["media_item"]["podcast"]["image"]))
+        .or_else(|| from_images(&item["metadata"]["images"], extract))
+        .or_else(|| extract(&item["image"]))
+}
+
+/// The cover for a queue item, wherever the server put it. Always prefers a
+/// `proxy_id` across all slots (canonical on Music Assistant 2.11+) before
+/// falling back to `path` + `provider`.
 pub fn source(item: &serde_json::Value) -> Option<Source> {
-    from_images(&item["media_item"]["metadata"]["images"])
-        .or_else(|| image_source(&item["media_item"]["image"]))
-        .or_else(|| from_images(&item["media_item"]["album"]["metadata"]["images"]))
-        .or_else(|| image_source(&item["media_item"]["album"]["image"]))
-        .or_else(|| from_images(&item["media_item"]["podcast"]["metadata"]["images"]))
-        .or_else(|| image_source(&item["media_item"]["podcast"]["image"]))
-        .or_else(|| from_images(&item["metadata"]["images"]))
-        .or_else(|| image_source(&item["image"]))
+    search_slots(item, image_proxy_id).or_else(|| search_slots(item, image_path))
 }
 
 /// The cover proxy id for a queue item, when the server provides one.
@@ -695,7 +714,26 @@ mod tests {
         let built = source_url("http://ma.local:8095", &found, 512).unwrap();
         assert_eq!(
             built,
-            "http://ma.local:8095/imageproxy?path=https%3A%2F%2Fcdn.example.com%2Fcover.jpg&provider=pinepods&size=512&fmt=jpg"
+            "http://ma.local:8095/imageproxy?path=https%3A%2F%2Fcdn.example.com%2Fcover.jpg&provider=pinepods&size=512&fmt=jpeg"
+        );
+
+        // A proxy_id in a later slot wins over a path+provider-only entry in an earlier slot.
+        let mixed = serde_json::json!({
+            "media_item": {
+                "metadata": {
+                    "images": [
+                        {"type": "thumb", "path": "local.png", "provider": "pinepods"}
+                    ]
+                }
+            },
+            "image": {
+                "type": "thumb",
+                "proxy_id": "deadbeef01234567"
+            }
+        });
+        assert_eq!(
+            source(&mixed),
+            Some(Source::ProxyId("deadbeef01234567".into()))
         );
 
         // Prefers thumb over fanart in metadata.images and falls back to podcast cover.
