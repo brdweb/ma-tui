@@ -145,7 +145,7 @@ else:
             assert (config.stat().st_mode & 0o777)==0o600
             assert (tmp/'keyring').read_text()=='fixture-token'
             theme.write_text("background='#fafafa'\nforeground='#111111'\naccent='#0000ff'\n")
-            until(lambda:screen.buffer[1][0].bg == 'fafafa')
+            until(lambda:screen.buffer[0][0].bg == 'fafafa')
             os.write(master,b'q')
             assert proc.wait(timeout=5)==0
             assert termios.tcgetattr(slave)==original

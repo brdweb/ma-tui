@@ -35,26 +35,20 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         0
     };
-    let gap = if big_top && top == 3 && area.height >= 22 {
-        1
-    } else {
-        0
-    };
     let (top_area, player_area, body_area, hints_area) = if big_top {
         let max_player = area
             .height
-            .saturating_sub(top + gap + hints.len() as u16 + 5)
+            .saturating_sub(top + hints.len() as u16 + 5)
             .max(5);
         let player_h = ui::big_player_height(app, area.height).min(max_player);
         let rows = Layout::vertical([
             Constraint::Length(top),
-            Constraint::Length(gap),
             Constraint::Length(player_h),
             Constraint::Min(3),
             Constraint::Length(hints.len() as u16),
         ])
         .split(area);
-        (rows[0], rows[2], rows[3], rows[4])
+        (rows[0], rows[1], rows[2], rows[3])
     } else {
         let rows = Layout::vertical([
             Constraint::Length(top),
@@ -88,7 +82,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         ui::draw_big_player(frame, app, player_area, area.height);
     }
     let columns = Layout::horizontal([
-        Constraint::Length((area.width / 5).clamp(18, 28)),
+        Constraint::Length(((area.width as usize * 11 / 50) as u16).clamp(20, 31)),
         Constraint::Min(20),
         Constraint::Length(if side {
             (area.width * 3 / 10).clamp(44, 70)
@@ -221,7 +215,7 @@ fn draw_top_with_logo(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
         frame.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
-    let logo_width = ui::columns(badge) as u16 + 2;
+    let logo_width = ui::columns(badge) as u16 + 1;
     let button = (80..WIDE).contains(&area.width);
     let parts = Layout::horizontal([
         Constraint::Length(logo_width),
@@ -231,21 +225,27 @@ fn draw_top_with_logo(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
         Constraint::Length(12),
     ])
     .split(area);
-    let mut logo_block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(palette.accent));
-    if app.demo {
-        logo_block = logo_block.title_bottom(Span::styled(
-            " OFFLINE DEMO ",
-            Style::default().fg(palette.secondary),
-        ));
-    }
-    let logo_inner = logo_block.inner(parts[0]);
-    frame.render_widget(logo_block, parts[0]);
     frame.render_widget(
         Paragraph::new(Span::styled(badge, palette.filled())),
-        logo_inner,
+        Rect {
+            y: parts[0].y + 1,
+            height: 1,
+            ..parts[0]
+        },
     );
+    if app.demo {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                " OFFLINE DEMO",
+                Style::default().fg(palette.secondary),
+            )),
+            Rect {
+                y: parts[0].y + 2,
+                height: 1,
+                ..parts[0]
+            },
+        );
+    }
 
     draw_top_boxes(
         frame,

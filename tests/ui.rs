@@ -1883,18 +1883,13 @@ fn default_layout_matches_panes_with_logo_top_bar_gap_and_big_player() {
     };
     let rows = render_rows(&mut app, 120, 32);
     let text = rows.join("\n");
-    // Top bar has MA-TUI logo box next to Search, Queue, Help, and Settings boxes,
+    // Top bar has borderless MA-TUI badge next to Search, Queue, Help, and Settings boxes,
     // without the old MUSIC ASSISTANT · LOCAL + REMOTE · live banner.
-    assert!(rows[1].contains("MA-TUI v"));
+    assert!(rows[1].contains("MA-TUI v") && !rows[0].starts_with('╭'));
     assert!(rows[0].contains("Search") && rows[0].contains("Help") && rows[0].contains("Settings"));
     assert!(!text.contains("MUSIC ASSISTANT"));
-    // 1-row gap between the 3-row top bar and the big NOW PLAYING box.
-    assert!(
-        rows[3].trim().is_empty(),
-        "expected blank gap row: {:?}",
-        rows[3]
-    );
-    assert!(rows[4].contains("NOW PLAYING · OFFICE"), "{}", rows[4]);
+    // Big NOW PLAYING box sits directly below the 3-row top bar (same spacing as below player).
+    assert!(rows[3].contains("NOW PLAYING · OFFICE"), "{}", rows[3]);
     // Panes body (Library + Players sidebar + Queue table) sits below the big player.
     assert!(text.contains("Library") && text.contains("Players") && text.contains("Queue"));
 }
