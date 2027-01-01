@@ -788,7 +788,7 @@ fn the_filter_label_starts_and_clears_a_filter_and_clicks_hit_what_is_shown() {
 
 #[test]
 fn classic_supports_single_click_speaker_player_labels_shortcuts_back_and_filtered_lists() {
-    let mut app = app(Layout::Classic);
+    let mut app = app(Layout::Custom);
     // Top bar shortcuts, shuffle/repeat labels, and track title toggle.
     for (label, command) in [("SHUFFLE OFF", "shuffle"), ("REPEAT OFF", "repeat")] {
         let action = send(&mut app, label, CLICK);

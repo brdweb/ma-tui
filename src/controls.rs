@@ -997,7 +997,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     app.mouse.add(area, Spot::Pane(Pane::Menu));
     let menu = app.menu.as_ref().unwrap();
     let palette = app.palette;
-    let back = (app.layout != crate::config::Layout::Panes).then_some(Spot::Back);
+    let back = (app.layout == crate::config::Layout::Custom).then_some(Spot::Back);
     if let Some(prompt) = &menu.prompt {
         let area = crate::ui::heading_back(
             frame,
@@ -1115,7 +1115,7 @@ pub fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(palette.accent))
         .style(Style::default().bg(palette.background));
-    if app.layout == crate::config::Layout::Panes {
+    if app.layout != crate::config::Layout::Custom {
         block = block.title(ratatui::text::Span::styled(
             format!(" {} ", crate::panes::BACK),
             Style::default()
@@ -1125,7 +1125,7 @@ pub fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
     }
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-    if app.layout == crate::config::Layout::Panes {
+    if app.layout != crate::config::Layout::Custom {
         crate::panes::back(app, popup, Spot::Back);
     }
     draw(frame, app, inner);

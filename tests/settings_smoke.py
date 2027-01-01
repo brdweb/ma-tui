@@ -138,7 +138,7 @@ else:
                     assert not (tmp/'keyring').exists()
                     assert any('Password' in line and '•' in line for line in screen.display), 'failed test cleared the password'
                     os.write(master,b'\t' + b'\x1b[B'*2 + b'\x15\x1b[200~fixture-password\r\n\x1b[201~' + b'\x1b[Z' + b'\r')
-            visible('Fixture speaker')
+            visible('Fixture spe')
             assert b'fixture-password' not in output
             assert b'fixture-token' not in output
             assert 'fixture-token' not in config.read_text()

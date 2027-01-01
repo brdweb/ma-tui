@@ -49,7 +49,7 @@ def until(marker):
 try:
     until(b"MA-TUI")
     os.write(master, b"/")
-    until(b"Search:")
+    until(b"Enter submit search")
     # Ratatui emits incremental cell updates, not a contiguous query string.
     assert b"\x1b[?2004h" in output
     os.write(master, b"\x1b[200~quiet night\n\x1b[201~")

@@ -442,13 +442,12 @@ impl App {
         }
     }
 
-    /// The search results by kind, in the order they are in. The classic layout
-    /// has them all in one list.
+    /// The search results by kind, in the order they are in.
     pub fn search_panels(&self) -> Vec<std::ops::Range<usize>> {
         if self.results.is_empty() {
             return Vec::new();
         }
-        if self.layout == crate::config::Layout::Classic {
+        if self.layout == crate::config::Layout::Custom {
             return std::iter::once(0..self.results.len()).collect();
         }
         let mut panels = Vec::new();
@@ -484,7 +483,7 @@ impl App {
 
     /// The panes Tab goes through, in order.
     fn stops(&self) -> Vec<Focus> {
-        if self.layout == crate::config::Layout::Classic {
+        if self.layout == crate::config::Layout::Custom {
             return vec![Focus::Players, Focus::Music, Focus::Queue, Focus::Search];
         }
         let at_home = self.music.page.target == crate::music::Target::Home;
@@ -912,8 +911,8 @@ impl App {
                 Action::None
             }
             KeyCode::Tab | KeyCode::BackTab => {
-                // In panes layout, search result panels come before the next pane.
-                if self.focus == Focus::Search && self.layout == crate::config::Layout::Panes {
+                // In panes/default layouts, search result panels come before the next pane.
+                if self.focus == Focus::Search && self.layout != crate::config::Layout::Custom {
                     let among = self.visible(Focus::Search);
                     let panels: Vec<_> = self
                         .search_panels()
@@ -1504,7 +1503,10 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         return;
     }
     app.settle();
-    if app.layout == crate::config::Layout::Panes {
+    if matches!(
+        app.layout,
+        crate::config::Layout::Classic | crate::config::Layout::Panes
+    ) {
         crate::panes::draw(frame, app, area);
         return;
     }
@@ -1992,7 +1994,18 @@ pub(crate) fn hint_rows(app: &App, width: usize, max_rows: usize) -> Vec<String>
             ],
         }
     };
-    let compact_transport = (!transport.is_empty()).then_some("Space/p pause/resume · ? controls");
+    let compact_transport = (!transport.is_empty()).then_some(
+        if !app.chapters.current(&app.queue_details).is_empty() {
+            "Space/p pause/resume · (/) chapter · ? controls"
+        } else {
+            "Space/p pause/resume · ? controls"
+        },
+    );
+    if max_rows == 2 {
+        if let Some(t) = compact_transport {
+            return vec![compact[0].to_owned(), t.to_owned()];
+        }
+    }
     compact
         .into_iter()
         .chain(compact_transport)
@@ -2140,6 +2153,55 @@ fn strip_rows(app: &App, height: u16) -> u16 {
     } else {
         0
     }
+}
+
+/// Audio quality + music source line for the big player pane.
+pub(crate) fn big_player_quality(app: &App) -> Vec<String> {
+    let mut quality = if app.audio_details {
+        crate::presentation::quality(&app.queue_details, app.selected_id.as_deref())
+    } else {
+        Vec::new()
+    };
+    if app.source != crate::config::Source::Off {
+        if let Some(playing) = crate::source::playing(&app.queue_details) {
+            if let Some(first) = quality.first_mut() {
+                first.insert_str(0, " · ");
+            }
+            quality.insert(0, crate::source::name(&playing));
+        }
+    }
+    quality
+}
+
+/// Height of the big bordered player pane for a terminal of `screen_height` rows.
+pub(crate) fn big_player_height(app: &App, screen_height: u16) -> u16 {
+    let strip = strip_rows(app, screen_height);
+    let spectrum_gap = u16::from(strip > 0);
+    let button_row = u16::from(app.player_buttons && screen_height >= 18);
+    let quality_row = u16::from(!big_player_quality(app).is_empty());
+    let cover = if app.artwork.is_some() {
+        if screen_height >= 30 {
+            10
+        } else if screen_height >= 26 {
+            8
+        } else if screen_height >= 22 {
+            6
+        } else {
+            4
+        }
+    } else {
+        0
+    };
+    (5 + quality_row + strip + spectrum_gap + button_row).max(cover + 2)
+}
+
+/// Draw the big bordered player pane, sizing its optional rows to `screen_height`.
+pub(crate) fn draw_big_player(frame: &mut Frame, app: &mut App, area: Rect, screen_height: u16) {
+    let quality = big_player_quality(app);
+    let strip = strip_rows(app, screen_height);
+    let spectrum_gap = u16::from(strip > 0);
+    let button_row = u16::from(app.player_buttons && screen_height >= 18);
+    draw_now_playing(frame, app, area, &quality, strip, spectrum_gap, button_row);
 }
 
 /// The player: what is on, what it is doing, and what it sounds like.
@@ -2368,6 +2430,27 @@ fn draw_now_playing(
     draw_transport(frame, app, rows[5]);
     if button_row > 0 {
         draw_button_row(frame, app, rows[6]);
+    }
+    // Show status / errors on the bottom border of the player pane (matching
+    // panes::draw_playbar).
+    let status = status_line(app);
+    if !status.is_empty() && outer.height > 1 && outer.width > 6 {
+        let fit = fit_columns(&status, outer.width.saturating_sub(6) as usize);
+        let text = format!(" {fit} ");
+        let style = if app.unreachable {
+            status_style(app)
+        } else {
+            dim
+        };
+        frame.render_widget(
+            Paragraph::new(text.as_str()).style(style),
+            Rect {
+                x: outer.x + 2,
+                y: outer.bottom() - 1,
+                width: columns(&text) as u16,
+                height: 1,
+            },
+        );
     }
 }
 

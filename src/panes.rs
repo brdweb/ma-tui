@@ -26,19 +26,45 @@ const WIDE: u16 = 150;
 const TALL: u16 = 20;
 
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    let big_top = app.layout == crate::config::Layout::Classic;
     let hints = ui::hint_rows(app, area.width as usize, 2);
     let top = if area.height >= TALL || app.editing {
         3
+    } else if big_top {
+        1
     } else {
         0
     };
-    let rows = Layout::vertical([
-        Constraint::Length(top),
-        Constraint::Min(3),
-        Constraint::Length(6),
-        Constraint::Length(hints.len() as u16),
-    ])
-    .split(area);
+    let gap = if big_top && top == 3 && area.height >= 22 {
+        1
+    } else {
+        0
+    };
+    let (top_area, player_area, body_area, hints_area) = if big_top {
+        let max_player = area
+            .height
+            .saturating_sub(top + gap + hints.len() as u16 + 5)
+            .max(5);
+        let player_h = ui::big_player_height(app, area.height).min(max_player);
+        let rows = Layout::vertical([
+            Constraint::Length(top),
+            Constraint::Length(gap),
+            Constraint::Length(player_h),
+            Constraint::Min(3),
+            Constraint::Length(hints.len() as u16),
+        ])
+        .split(area);
+        (rows[0], rows[2], rows[3], rows[4])
+    } else {
+        let rows = Layout::vertical([
+            Constraint::Length(top),
+            Constraint::Min(3),
+            Constraint::Length(6),
+            Constraint::Length(hints.len() as u16),
+        ])
+        .split(area);
+        (rows[0], rows[2], rows[1], rows[3])
+    };
     let at_home = app.music.page.target == Target::Home;
     let searching = app.content == Focus::Search || app.focus == Focus::Search || app.editing;
     let modal = app.modal_popups
@@ -52,7 +78,14 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let side = area.width >= WIDE && (!at_home || searching || covered);
     if top > 0 {
         let queue = !covered && (app.showing_queue() || (at_home && !searching));
-        draw_top(frame, app, rows[0], queue);
+        if big_top {
+            draw_top_with_logo(frame, app, top_area, queue);
+        } else {
+            draw_top(frame, app, top_area, queue);
+        }
+    }
+    if big_top {
+        ui::draw_big_player(frame, app, player_area, area.height);
     }
     let columns = Layout::horizontal([
         Constraint::Length((area.width / 5).clamp(18, 28)),
@@ -63,7 +96,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             0
         }),
     ])
-    .split(rows[1]);
+    .split(body_area);
     draw_sidebar(frame, app, columns[0]);
 
     if covered {
@@ -86,10 +119,12 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     if side {
         draw_queue(frame, app, columns[2], false);
     }
-    draw_playbar(frame, app, rows[2]);
+    if !big_top {
+        draw_playbar(frame, app, player_area);
+    }
     frame.render_widget(
         Paragraph::new(hints.join("\n")).style(Style::default().fg(app.palette.secondary)),
-        rows[3],
+        hints_area,
     );
     if modal {
         crate::controls::draw_modal(frame, app, area);
@@ -172,8 +207,56 @@ pub(crate) fn back(app: &App, area: Rect, spot: Spot) {
     app.mouse.add(label.intersection(area), spot);
 }
 
-fn draw_top(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
+fn draw_top_with_logo(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
     let palette = app.palette;
+    let badge = concat!("  MA-TUI v", env!("CARGO_PKG_VERSION"), "  ");
+    if area.height < 3 {
+        let mut spans = vec![Span::styled(badge, palette.filled())];
+        if app.demo {
+            spans.push(Span::styled(
+                "  OFFLINE DEMO",
+                Style::default().fg(palette.secondary),
+            ));
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
+    let logo_width = ui::columns(badge) as u16 + 2;
+    let button = (80..WIDE).contains(&area.width);
+    let parts = Layout::horizontal([
+        Constraint::Length(logo_width),
+        Constraint::Min(14),
+        Constraint::Length(if button { 9 } else { 0 }),
+        Constraint::Length(10),
+        Constraint::Length(12),
+    ])
+    .split(area);
+    let mut logo_block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(palette.accent));
+    if app.demo {
+        logo_block = logo_block.title_bottom(Span::styled(
+            " OFFLINE DEMO ",
+            Style::default().fg(palette.secondary),
+        ));
+    }
+    let logo_inner = logo_block.inner(parts[0]);
+    frame.render_widget(logo_block, parts[0]);
+    frame.render_widget(
+        Paragraph::new(Span::styled(badge, palette.filled())),
+        logo_inner,
+    );
+
+    draw_top_boxes(
+        frame,
+        app,
+        [parts[1], parts[2], parts[3], parts[4]],
+        button,
+        queue,
+    );
+}
+
+fn draw_top(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
     // A wide window has the queue on screen anyway, and a very narrow one needs
     // the room for the search.
     let button = (60..WIDE).contains(&area.width);
@@ -184,6 +267,17 @@ fn draw_top(frame: &mut Frame, app: &App, area: Rect, queue: bool) {
         Constraint::Length(12),
     ])
     .split(area);
+    draw_top_boxes(
+        frame,
+        app,
+        [parts[0], parts[1], parts[2], parts[3]],
+        button,
+        queue,
+    );
+}
+
+fn draw_top_boxes(frame: &mut Frame, app: &App, parts: [Rect; 4], button: bool, queue: bool) {
+    let palette = app.palette;
     for (area, code) in [
         (parts[0], KeyCode::Char('/')),
         (parts[2], KeyCode::Char('?')),

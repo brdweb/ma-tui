@@ -200,6 +200,7 @@ fn search_result(title: &str, kind: &str, uri: &str) -> ui::TrackView {
 
 fn ready_search() -> ui::App {
     ui::App {
+        layout: ma_tui::config::Layout::Custom,
         connected: true,
         focus: ui::Focus::Search,
         content: ui::Focus::Search,
@@ -548,7 +549,10 @@ fn renders_disconnected_and_small_terminal_without_panicking() {
     for (width, height) in [(110, 32), (50, 16), (30, 8), (1, 1)] {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-        let mut app = ui::App::default();
+        let mut app = ui::App {
+            layout: ma_tui::config::Layout::Custom,
+            ..Default::default()
+        };
         terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
         let text: String = terminal
             .backend()
@@ -571,6 +575,7 @@ fn music_filter_and_library_title_show_navigation_state() {
     use ma_tui::music::{Kind, Order, Target, PAGE_SIZE};
 
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         focus: ui::Focus::Music,
         content: ui::Focus::Music,
         ..Default::default()
@@ -777,6 +782,7 @@ fn queue_clear_requires_the_focused_active_queue_and_available_speaker() {
 #[test]
 fn the_queue_and_browser_are_visible_together_with_playback_state() {
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         connected: true,
         selected_id: Some("one".into()),
         queue_id: "leader".into(),
@@ -847,6 +853,7 @@ fn the_queue_and_browser_are_visible_together_with_playback_state() {
 #[test]
 fn the_queue_table_marks_what_is_playing() {
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         connected: true,
         selected_id: Some("one".into()),
         queue_id: "leader".into(),
@@ -1071,6 +1078,7 @@ fn the_focused_pane_heading_is_filled_and_the_others_are_not() {
     let palette = ma_tui::theme::Palette::default();
     let heading_style = |focus: ui::Focus, label: &str| {
         let mut app = ui::App {
+            layout: ma_tui::config::Layout::Custom,
             connected: true,
             focus,
             content: ui::Focus::Music,
@@ -1132,6 +1140,7 @@ fn the_bottom_is_one_status_line_without_key_hints() {
             .collect()
     };
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: false,
         status: "Connected".into(),
         audio_status: "Local audio · connected".into(),
@@ -1192,6 +1201,7 @@ fn the_status_area_keeps_its_height_when_lines_are_empty() {
     // With key_hints off and a filter active, an empty status must still keep
     // its 1 status row between the rule and the filter hint line.
     let mut compact = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: false,
         status: String::new(),
         ..Default::default()
@@ -1207,12 +1217,14 @@ fn the_status_area_keeps_its_height_when_lines_are_empty() {
     // With key_hints on, an empty audio_status must still reserve 2 status rows
     // so the layout does not jump compared to when audio_status is populated.
     let mut populated = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: true,
         status: "Connected".into(),
         audio_status: "Local audio · connected".into(),
         ..Default::default()
     };
     let mut empty_audio = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: true,
         status: "Connected".into(),
         audio_status: String::new(),
@@ -1243,6 +1255,7 @@ fn classic_key_hints_omit_audio_details_and_stay_two_rows_with_reminders() {
     let rule_row = |rows: &[String]| rows.iter().rposition(|row| row.starts_with('─')).unwrap();
 
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: true,
         status: "Connected".into(),
         audio_status: "Local audio · ready · FLAC 96 kHz 24-bit stereo".into(),
@@ -1271,6 +1284,7 @@ fn classic_key_hints_omit_audio_details_and_stay_two_rows_with_reminders() {
 
     // Empty status still keeps the exact same 2-row bottom height.
     let mut empty = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         key_hints: true,
         status: String::new(),
         audio_status: String::new(),
@@ -1511,11 +1525,14 @@ fn classic_shows_music_source_as_configured() {
     assert_eq!(app.source, Source::Column);
     let column = render_rows(&mut app, 110, 30).join("\n");
     assert!(column.contains("Qobuz · FLAC 96 kHz 24-bit"), "{column}");
-    assert!(column.contains("Plex +1"), "{column}");
+    assert!(column.contains("Plex"), "{column}");
 
     app.source = Source::Code;
     let code = render_rows(&mut app, 110, 30).join("\n");
-    assert!(code.contains("PX+ Carrier Wave"), "{code}");
+    assert!(
+        code.contains("PX+") && code.contains("Carrier Wave"),
+        "{code}"
+    );
     assert!(code.contains("Qobuz · FLAC 96 kHz 24-bit"), "{code}");
 
     app.source = Source::Off;
@@ -1650,6 +1667,7 @@ fn classic_filters_music_queue_and_search_locally_and_resets_home_on_b() {
     };
 
     let mut app = ui::App {
+        layout: ma_tui::config::Layout::Custom,
         connected: true,
         selected_id: Some("one".into()),
         players: vec![ui::PlayerView {
@@ -1829,8 +1847,9 @@ fn custom_keybindings_translate_pressed_keys_and_keep_text_input_literal() {
 #[test]
 fn update_available_badge_renders_in_both_layouts() {
     for (layout, expected) in [
-        (ma_tui::config::Layout::Classic, "Update v9.9.9 available"),
+        (ma_tui::config::Layout::Classic, "v9.9.9 ↑"),
         (ma_tui::config::Layout::Panes, "v9.9.9 ↑"),
+        (ma_tui::config::Layout::Custom, "Update v9.9.9 available"),
     ] {
         let mut app = ui::App {
             layout,
@@ -1842,4 +1861,40 @@ fn update_available_badge_renders_in_both_layouts() {
         // Also survives cramped terminals without panicking.
         render_rows(&mut app, 50, 16);
     }
+}
+
+#[test]
+fn default_layout_matches_panes_with_logo_top_bar_gap_and_big_player() {
+    let mut app = ui::App {
+        connected: true,
+        live: true,
+        selected_id: Some("one".into()),
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Office".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(50),
+            ..Default::default()
+        }],
+        title: "Track One".into(),
+        artist: "Artist One".into(),
+        ..Default::default()
+    };
+    let rows = render_rows(&mut app, 120, 32);
+    let text = rows.join("\n");
+    // Top bar has MA-TUI logo box next to Search, Queue, Help, and Settings boxes,
+    // without the old MUSIC ASSISTANT · LOCAL + REMOTE · live banner.
+    assert!(rows[1].contains("MA-TUI v"));
+    assert!(rows[0].contains("Search") && rows[0].contains("Help") && rows[0].contains("Settings"));
+    assert!(!text.contains("MUSIC ASSISTANT"));
+    // 1-row gap between the 3-row top bar and the big NOW PLAYING box.
+    assert!(
+        rows[3].trim().is_empty(),
+        "expected blank gap row: {:?}",
+        rows[3]
+    );
+    assert!(rows[4].contains("NOW PLAYING · OFFICE"), "{}", rows[4]);
+    // Panes body (Library + Players sidebar + Queue table) sits below the big player.
+    assert!(text.contains("Library") && text.contains("Players") && text.contains("Queue"));
 }

@@ -391,11 +391,7 @@ fn the_players_say_when_there_is_no_connection() {
         apply(&mut app, Update::Players(Vec::new()));
         let text = screen(&mut app, 140, 40).join("\n");
         assert!(!text.contains("Not connected"), "{text}");
-        assert_eq!(
-            text.contains("No players"),
-            layout == Layout::Panes,
-            "{text}"
-        );
+        assert!(text.contains("No players"), "{text}");
     }
 }
 

@@ -363,7 +363,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         .as_ref()
         .filter(|details| crate::chapters::playing_uri(&app.queue_details) == details.uri)
         .map(|_| app.elapsed);
-    let back = (app.layout == crate::config::Layout::Classic).then_some(Spot::Back);
+    let back = (app.layout == crate::config::Layout::Custom).then_some(Spot::Back);
     let Some(details) = &mut app.details else {
         return;
     };

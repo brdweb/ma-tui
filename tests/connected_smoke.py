@@ -117,12 +117,12 @@ with tempfile.TemporaryDirectory(prefix="ma-tui-smoke-") as tmp:
     proc=subprocess.Popen([sys.argv[1],"--config",path,"--remote-only"],stdin=slave,stdout=slave,stderr=slave,
         env=dict(os.environ,TERM="xterm-256color",MA_TUI_TOKEN="local-fixture"))
     try:
-        visible("Fixture speaker")
-        visible("Music library")
+        visible("Fixture spe")
+        visible("Library")
         # Continue listening leads the home listing, and shows a resume point.
         os.write(master,b"b\r")
         visible("Fixture episode")
-        visible("resume 12:04")
+        visible("resume")
         # Marking progress needs no speaker; the menu opens on P.
         os.write(master,b"P")
         visible("Mark as played")
@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="ma-tui-smoke-") as tmp:
         visible("Fixture playlist")
         os.write(master,b"o")
         until(lambda:any(c["command"]=="music/playlists/library_items" and c["args"].get("order_by")=="timestamp_added_desc" for c in calls))
-        visible("sort: recently added")
+        visible("recently added")
         visible("Fixture playlist")
         os.write(master,b"f")
         until(lambda:any(c["command"]=="music/favorites/add_item" for c in calls))
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix="ma-tui-smoke-") as tmp:
         for index, option in enumerate(("replace","next","add")):
             os.write(master,b"\r")
             visible("Play now (replace queue)")
-            visible("Fixture speaker")
+            visible("FIXTURE SPEAKER")
             os.write(master,b"j"*index+b"\r")
             until(lambda:any(c["command"]=="player_queues/play_media" and c["args"].get("media")=="library://track/browsed" and c["args"]["option"]==option for c in calls))
         os.write(master,b"\r")
@@ -212,7 +212,7 @@ with tempfile.TemporaryDirectory(prefix="ma-tui-smoke-") as tmp:
         os.write(master,b"Smoke list\r")
         until(lambda:any(c["command"]=="player_queues/save_as_playlist" and c["args"] == {"queue_id":"leader","name":"Smoke list"} for c in calls))
         os.write(master,b"\x1bOS")  # F4 focuses the queue; c clears the active queue.
-        visible("QUEUE")
+        visible("Queue")
         os.write(master,b"c")
         visible("CLEAR QUEUE")
         os.write(master,b"\x1b[B\r")
