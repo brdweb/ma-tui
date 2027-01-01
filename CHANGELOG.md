@@ -1,5 +1,59 @@
 # Changelog
 
+## 3.1.0 — 2027-01-01
+
+### Acknowledgements
+
+Special thanks again to **@RomRider** (Jérôme Wiedemann) for the upstream
+designs that inspired the provider source column, grouped search panels,
+configurable keybindings, and daily release check in this release.
+
+### Redesigned default layout and custom pane editor
+
+- Rebuild the default (`classic`) view to match the `panes` layout with the
+  large `Now Playing` player on top: a borderless `MA-TUI` version badge next
+  to the `Search`, `Queue`, `Help`, and `Settings` boxes, a 10% wider
+  `Library` and `Players` sidebar, single-line tables, grouped search panels,
+  and a wide-screen `Queue` column (#159, #167, #168).
+- Add a composable pane-tree layout engine (`Layout::Custom`) and interactive
+  live-preview editor (**?** → *Customize layout…*) to reorder, swap, toggle,
+  resize, flip splits, or switch between big and compact players (#159, #160).
+- Keep the compact bottom-player `panes` layout as a built-in option under
+  **F2 → Layout** (#159, #167).
+
+### Colored music provider sources and community catalog
+
+- Show music provider sources by default (`source = "column"`, configurable
+  between `"column"`, `"code"`, and `"off"` under **F2 → Music source**) (#157).
+- Cover 122 built-in and `music-assistant/community-catalog` providers
+  (including PinePods, KEXP, Bilibili, Audioteka, PodMe, JRiver, MPD Library,
+  myNoise, WiiM DLNA, and more), rendering both short codes and full provider
+  names in their brand colors (#157, #169).
+
+### Grouped search, modal pop-ups, keybinding customizer, and update alerts
+
+- Group search results by kind into separate panels (`Tracks`/`Artists`,
+  `Albums`/`Playlists`, `Radio`/`Audiobooks`/`Podcasts`) with `Tab`/`Shift-Tab`
+  navigation, wheel targeting, and `F5` local filtering (#158).
+- Render confirmations (quit, clear queue, playlist/bookmark removal) and text
+  input prompts as centered modal pop-ups by default (`modal_popups = true`,
+  toggleable under **F2 → Modal popups**) (#161, #165).
+- Add configurable `[keys]` shortcuts and an interactive **F2 → Shortcuts** tab
+  (`Ctrl-←/→` or click to switch tabs; `Enter` rebind, `a` add, `Del` remove,
+  `r`/`R` reset) (#162, #163).
+- Add a daily, rate-limit-free GitHub Releases check (`check_updates = true`,
+  toggleable under **F2 → Check for updates**) with a subtle in-UI badge and a
+  release link printed on exit (#164).
+
+### Artwork and security fixes
+
+- Request `fmt=jpeg` from Music Assistant's `/imageproxy` (enabling
+  `flatten_transparency` on MA 2.11+ so transparent PNG covers decode cleanly),
+  prioritize `proxy_id` across all image slots with `path`+`provider` and
+  parent album/podcast fallbacks, and lower the `classic` cover height
+  threshold (#165, #166).
+- Update `zbus` from `6.10.0` to `6.12.0` to resolve `RUSTSEC-2026-0752` (#165).
+
 ## 3.0.0 — 2026-12-31
 
 ### Acknowledgements
