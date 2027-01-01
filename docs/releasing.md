@@ -119,6 +119,42 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
 
+## 3.1.0 publication (2027-01-01)
+
+- Published [v3.1.0](https://github.com/brdweb/ma-tui/releases/tag/v3.1.0)
+  as stable/latest at `2027-01-01T21:23:03Z`, with six assets: native archive,
+  source archive, Arch package, Flatpak bundle, `BUILDINFO.json` and
+  `SHA256SUMS`. The maintainer authorized GitHub release publication.
+- The annotated tag resolves to `abe728643fa99d269cfb1a0c9f925053272fa5fc`,
+  source tree `a6d5a27a18eb402806fc6c09268627cc6337ab65`, `Cargo.lock` SHA-256
+  `4472a84af0dc69d7e1e628900c18af67f2f9311295b8fd45ae32acb351e05abb`.
+  [Main CI run 53201076432](https://github.com/brdweb/ma-tui/actions/runs/53201076432)
+  passed `Rust quality gates` and `RustSec advisory audit` and built the
+  release artifact (`rustc 1.101.0 (4fe83d837 2026-12-22)`). Every package used
+  that artifact through `MA_TUI_CI_BUILD`.
+- Final native executable SHA-256:
+  `79badc6fc06bbabae6ea17ae014bbaf67873ce05750de55944584fd110915715`; minimum
+  glibc `2.39`. It passed the password and token settings PTY fixtures on the
+  host.
+- The disposable `archlinux:base` container passed install, integrity, startup,
+  PTY, HTTP fixtures and uninstall (`ARCH PACKAGE VERIFIED`). The package
+  SHA-256 is `cf2ce052b03d46ee892ca010377209bb866785c0ab6c3f0a3547edc71f1e6de7`.
+- The Flatpak (`packaging/flatpak/build.py` + `setsid -w python3
+  packaging/flatpak/verify.py`, runtime `org.freedesktop.Platform/x86_64/26.08`)
+  reached `FLATPAK VERIFIED` in the user installation (installed identity,
+  sandbox, keyring round trip, PTY, controller fixtures, silent default-output
+  audio). Bundle SHA-256:
+  `45e950506d3184b8902b8048a8c83a4a4fe7a4c3f911f04d9fe4768f72a9a367`.
+- After publication all six hosted assets were downloaded: every `SHA256SUMS`
+  entry passed, the native and Arch executables matched the CI hash, the source
+  archive's `Cargo.lock` matched with no `.git` or `.tools` entries, and the
+  downloaded executable reported `ma-tui 3.1.0` and rendered its demo.
+- Omapak: pending explicit maintainer request.
+- Limits as in the release notes: audio verification used silent default-output
+  checks; audible physical playback, latency, and multi-room synchronization were
+  not separately verified for this release; packages are unsigned and
+  `BUILDINFO.json` is not a reproducible-build attestation.
+
 ## 3.1.0 preparation (2027-01-01)
 
 3.1.0 rebuilds the default layout to match `panes` with the large `Now Playing`
