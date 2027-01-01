@@ -133,7 +133,7 @@ impl App {
     pub fn step(&mut self, focus: Focus, by: isize) {
         self.settle();
         let mut rows = self.visible(focus);
-        if focus == Focus::Search && self.layout == Layout::Panes {
+        if focus == Focus::Search && self.layout != Layout::Custom {
             let panel = self.search_panel();
             if !panel.is_empty() {
                 rows.retain(|row| panel.contains(row));
@@ -158,7 +158,7 @@ impl App {
             Focus::Queue
         } else if searching {
             Focus::Search
-        } else if at_home && self.layout == Layout::Panes {
+        } else if at_home && self.layout != Layout::Custom {
             Focus::Queue
         } else {
             Focus::Music
