@@ -5,21 +5,30 @@ use serde_json::Value;
 
 type Known = (&'static str, &'static str, &'static str, (u8, u8, u8));
 
-/// Domain, name, code and colour of every music provider of Music Assistant 2.10
-/// to 2.12, and of the plugins that can be a source. What plays from the own
-/// network comes first, as that is what Music Assistant prefers.
-const KNOWN: [Known; 80] = [
+/// Domain, name, code and colour of every music provider in Music Assistant
+/// (built-in and community catalog) and of plugins that can be a source. What
+/// plays from the own network comes first, as that is what Music Assistant
+/// prefers.
+const KNOWN: [Known; 122] = [
     ("filesystem_local", "Local files", "FS", (150, 150, 160)),
     ("filesystem_smb", "Network share", "SM", (150, 150, 160)),
     ("filesystem_nfs", "NFS share", "NF", (150, 150, 160)),
+    ("filesystem_cloud", "Cloud storage", "FC", (100, 165, 235)),
     ("webdav", "WebDAV", "WD", (150, 150, 160)),
+    ("cdrom", "CD-ROM", "CD", (175, 185, 200)),
+    ("mpd_library", "MPD Library", "MP", (115, 185, 120)),
+    ("jriver_server", "JRiver", "JR", (70, 165, 215)),
+    ("wiim_dlna", "WiiM DLNA", "WM", (75, 180, 215)),
     ("plex", "Plex", "PX", (229, 160, 13)),
     ("jellyfin", "Jellyfin", "JF", (170, 92, 195)),
+    ("smarter_jellyfin", "Smarter Jellyfin", "SJ", (175, 95, 205)),
     ("emby", "Emby", "EM", (82, 181, 75)),
     ("opensubsonic", "Subsonic", "SU", (70, 150, 220)),
     ("audiobookshelf", "Audiobookshelf", "AS", (205, 160, 110)),
+    ("album_audiobooks", "Album Audiobooks", "AA", (195, 145, 95)),
     ("bookorbit", "BookOrbit", "BO", (205, 160, 110)),
     ("teddycloud", "TeddyCloud", "TC", (225, 90, 90)),
+    ("creative_tonie", "Creative Tonie", "CT", (230, 85, 95)),
     (
         "filesystem_google_drive",
         "Google Drive",
@@ -55,11 +64,21 @@ const KNOWN: [Known; 80] = [
     ("qqmusic", "QQ Music", "QQ", (50, 190, 120)),
     ("feiniu_music", "FeiNiu Music", "FN", (80, 140, 240)),
     ("musicme", "MusicMe", "MM", (240, 120, 60)),
+    ("music247e", "Music247e", "M2", (185, 120, 235)),
     ("nicovideo", "niconico", "NI", (150, 150, 160)),
+    ("bilibili", "Bilibili", "BL", (251, 114, 153)),
     ("telmore", "Telmore Musik", "TE", (110, 120, 240)),
     ("yousee", "YouSee Musik", "YS", (70, 190, 120)),
     ("nugs", "Nugs.net", "NU", (225, 80, 70)),
     ("phishin", "Phish.in", "PH", (80, 170, 190)),
+    ("hearthis", "hearthis.at", "HT", (235, 95, 50)),
+    ("twentyfour_six", "24Six", "24", (90, 155, 235)),
+    ("jwmusic", "JW Music", "JW", (105, 130, 210)),
+    ("mp3quran", "Quran Library", "MQ", (65, 185, 125)),
+    ("musikaberria", "Musika Berria", "MB", (220, 85, 75)),
+    ("riplay", "RiPlay", "RI", (75, 185, 200)),
+    ("tandem", "Tandem", "TA", (90, 190, 165)),
+    ("heidi", "Heidi", "HE", (95, 195, 155)),
     (
         "internet_archive",
         "Internet Archive",
@@ -67,15 +86,26 @@ const KNOWN: [Known; 80] = [
         (150, 150, 160),
     ),
     ("audible", "Audible", "AU", (245, 150, 30)),
+    ("audioteka", "Audioteka", "AK", (245, 130, 32)),
+    ("fabel", "Fabel", "FA", (235, 115, 85)),
     ("storytel", "Storytel", "ST", (255, 100, 60)),
     ("yoto", "Yoto", "YO", (245, 110, 70)),
+    ("pinepods", "PinePods", "PP", (75, 190, 115)),
+    ("podme", "PodMe", "PM", (150, 95, 240)),
     ("podcastfeed", "Podcast feed", "PF", (170, 110, 220)),
     ("podcast_index", "Podcast Index", "PI", (225, 70, 70)),
+    (
+        "podcast_playlist",
+        "Podcast Playlist",
+        "PO",
+        (175, 115, 225),
+    ),
     ("itunes_podcasts", "iTunes podcasts", "IT", (170, 110, 220)),
     ("pocketcasts", "Pocket Casts", "PC", (240, 70, 60)),
     ("overcast", "Overcast", "OC", (250, 125, 15)),
     ("gpodder", "gPodder", "GP", (120, 180, 80)),
     ("radiobrowser", "RadioBrowser", "RB", (70, 150, 220)),
+    ("radioplayer", "Radioplayer", "RL", (235, 75, 120)),
     ("tunein", "TuneIn", "TU", (50, 185, 170)),
     ("iheartradio", "iHeartRadio", "IH", (225, 60, 80)),
     ("siriusxm", "SiriusXM", "SX", (70, 110, 230)),
@@ -92,23 +122,51 @@ const KNOWN: [Known; 80] = [
     ("ard_audiothek", "ARD Sounds", "AR", (70, 130, 220)),
     ("orf_radiothek", "ORF Radiothek", "OR", (225, 70, 75)),
     ("abc_radio_network", "ABC Radio", "AB", (80, 170, 210)),
+    ("abc_listen", "ABC Listen", "AL", (65, 165, 225)),
     ("cbc_listen", "CBC Listen", "CB", (230, 75, 70)),
     ("dr_lyd", "DR LYD", "DR", (235, 80, 90)),
+    ("nrk_radio", "NRK Radio", "NR", (55, 155, 240)),
+    ("npo_luister", "NPO Luister", "NP", (250, 130, 30)),
     ("sverigesradio", "Sveriges Radio", "SR", (80, 150, 220)),
     ("vrt_max", "VRT MAX", "VR", (90, 180, 200)),
     ("fip", "FIP", "FI", (225, 60, 130)),
+    ("indesradios", "Les Indés Radios", "IR", (235, 75, 110)),
+    ("israeli_radio", "Israeli Radio", "IL", (75, 145, 235)),
+    ("kexp", "KEXP", "KE", (250, 185, 35)),
+    ("klassikradio", "Klassik Radio", "KR", (215, 175, 85)),
+    ("radio357", "Radio 357", "R3", (235, 115, 40)),
+    ("radiboo", "radi.boo", "RO", (245, 105, 85)),
+    ("openradio_in", "OpenRadio IN", "OI", (245, 155, 55)),
+    ("entropy_fm", "Entropy FM", "EF", (135, 110, 235)),
+    ("aimetalradio", "AI Metal Radio", "AE", (215, 65, 65)),
+    (
+        "metal_up_your_ass",
+        "Metal Up Your Ass",
+        "MU",
+        (210, 55, 55),
+    ),
     ("nts", "NTS Radio", "NT", (150, 150, 160)),
     ("mammamiradio", "Mamma Mi Radio", "MR", (90, 180, 100)),
     ("sunshine_live", "Sunshine Live", "SL", (240, 190, 50)),
     ("ambient_sounds", "Ambient Sounds", "AT", (90, 180, 140)),
+    ("mynoise", "myNoise", "MN", (85, 175, 185)),
     ("rain_mood", "Rainy Mood", "RM", (100, 150, 200)),
+    ("beat_sfx", "Beat SFX", "BS", (190, 95, 235)),
+    ("test_tones", "Test Tones", "TN", (155, 165, 175)),
     ("spotify_connect", "Spotify Connect", "SO", (30, 185, 84)),
     ("plex_connect", "Plex Connect", "PL", (229, 160, 13)),
     ("yandex_ynison", "Yandex Connect", "YC", (235, 180, 40)),
     ("airplay_receiver", "AirPlay", "AP", (110, 160, 230)),
     ("ariacast_receiver", "AriaCast", "AC", (110, 160, 230)),
+    ("dlna_receiver", "DLNA Receiver", "DL", (110, 160, 230)),
     ("vban_receiver", "VBAN", "VB", (110, 160, 230)),
     ("sendspin_source", "Sendspin source", "SS", (110, 160, 230)),
+    (
+        "listenbrainz_playlists",
+        "ListenBrainz",
+        "LB",
+        (235, 116, 59),
+    ),
     ("radio_playlist", "Endless mix", "EX", (60, 170, 220)),
     ("smart_playlist", "Smart playlist", "SY", (60, 170, 220)),
     ("ai_radio", "AI Radio", "AI", (60, 170, 220)),
@@ -222,10 +280,15 @@ pub fn names(sources: &[String]) -> String {
     names.join(", ")
 }
 
+/// The colour of a single provider domain, if it has one of its own.
+pub fn domain_colour(domain: &str) -> Option<Color> {
+    let (.., (r, g, b)) = KNOWN[known(domain)?];
+    Some(Color::Rgb(r, g, b))
+}
+
 /// The colour of the first source, if it has one of its own.
 pub fn colour(sources: &[String]) -> Option<Color> {
-    let (.., (r, g, b)) = KNOWN[known(sources.first()?)?];
-    Some(Color::Rgb(r, g, b))
+    domain_colour(sources.first()?)
 }
 
 #[cfg(test)]
