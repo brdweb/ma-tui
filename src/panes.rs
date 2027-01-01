@@ -628,8 +628,9 @@ fn code(sources: &[String], palette: Palette) -> Span<'static> {
 }
 
 fn source_name(sources: &[String], palette: Palette) -> Span<'static> {
+    let colour = source::colour(sources).unwrap_or(palette.secondary);
     let name = ui::fit_columns(&source::label(sources), NAME as usize);
-    Span::styled(name, Style::default().fg(palette.secondary))
+    Span::styled(name, Style::default().fg(colour))
 }
 
 /// Spell out the sources of the selected item in the bottom border of `area`.
@@ -649,8 +650,9 @@ fn spell_out(frame: &mut Frame, app: &App, area: Rect, item: Option<&Media>) {
         width: ui::columns(&text) as u16,
         height: 1,
     };
+    let colour = source::colour(&item.sources).unwrap_or(app.palette.accent);
     frame.render_widget(
-        Paragraph::new(text).style(Style::default().fg(app.palette.accent)),
+        Paragraph::new(text).style(Style::default().fg(colour)),
         place.intersection(area),
     );
 }
@@ -1206,13 +1208,14 @@ pub(crate) fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
         Vec::new()
     };
     // Where it comes from goes before what it is.
-    if app.source != crate::config::Source::Off {
-        if let Some(playing) = source::playing(&app.queue_details) {
-            if let Some(first) = quality.first_mut() {
-                first.insert_str(0, " · ");
-            }
-            quality.insert(0, source::name(&playing));
+    let playing_source = (app.source != crate::config::Source::Off)
+        .then(|| source::playing(&app.queue_details))
+        .flatten();
+    if let Some(playing) = &playing_source {
+        if let Some(first) = quality.first_mut() {
+            first.insert_str(0, " · ");
         }
+        quality.insert(0, source::name(playing));
     }
     // In the border, where no long title or message takes its place. As much of
     // it as fits there.
@@ -1229,7 +1232,22 @@ pub(crate) fn draw_playbar(frame: &mut Frame, app: &mut App, area: Rect) {
                 width,
                 height: 1,
             };
-            frame.render_widget(Paragraph::new(format!(" {quality} ")).style(dim), label);
+            let line = if let Some(playing) = &playing_source {
+                let src_name = source::name(playing);
+                let colour = source::domain_colour(playing).unwrap_or(palette.secondary);
+                if let Some(rest) = quality.strip_prefix(&src_name) {
+                    Line::from(vec![
+                        Span::raw(" "),
+                        Span::styled(src_name, Style::default().fg(colour)),
+                        Span::styled(format!("{rest} "), dim),
+                    ])
+                } else {
+                    Line::styled(format!(" {quality} "), dim)
+                }
+            } else {
+                Line::styled(format!(" {quality} "), dim)
+            };
+            frame.render_widget(Paragraph::new(line), label);
         }
     }
 

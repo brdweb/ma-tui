@@ -1893,3 +1893,60 @@ fn default_layout_matches_panes_with_logo_top_bar_gap_and_big_player() {
     // Panes body (Library + Players sidebar + Queue table) sits below the big player.
     assert!(text.contains("Library") && text.contains("Players") && text.contains("Queue"));
 }
+
+#[test]
+fn full_source_names_use_provider_brand_colors() {
+    use ma_tui::{
+        config::Source,
+        music::{Media, Target},
+    };
+    let item = Media::parse(
+        &serde_json::json!({
+            "name": "Episode One",
+            "item_id": "1",
+            "provider": "pinepods",
+            "uri": "pinepods://episode/1",
+            "provider_mappings": [
+                {"provider_domain": "pinepods", "provider_instance": "pinepods--1", "available": true}
+            ]
+        }),
+        "podcast_episode",
+    );
+    let mut app = ui::App {
+        source: Source::Column,
+        connected: true,
+        selected_id: Some("one".into()),
+        focus: ui::Focus::Music,
+        content: ui::Focus::Music,
+        players: vec![ui::PlayerView {
+            id: "one".into(),
+            name: "Desk".into(),
+            available: true,
+            state: "playing".into(),
+            volume: Some(50),
+            ..Default::default()
+        }],
+        queue_details: serde_json::json!({"current_item": {"streamdetails": {
+            "provider": "pinepods--1",
+            "audio_format": {"content_type": "mp3", "sample_rate": 44100, "bit_depth": 16, "channels": 2}
+        }}}),
+        ..Default::default()
+    };
+    let _ = app.music.navigate(Target::RecentlyAdded, "Recent".into());
+    let generation = app.music.generation;
+    app.music.apply(generation, Ok((vec![item], None)));
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+    let expected = ma_tui::source::domain_colour("pinepods").unwrap();
+    let buf = terminal.backend().buffer();
+    let colored_cells = buf
+        .content
+        .iter()
+        .filter(|cell| cell.fg == expected && cell.symbol() == "P")
+        .count();
+    assert!(
+        colored_cells >= 2,
+        "expected PinePods name in player and source column to use brand colour {expected:?}, found {colored_cells}"
+    );
+}

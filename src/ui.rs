@@ -2411,7 +2411,24 @@ fn draw_now_playing(
             .map(|parts| quality[..parts].concat())
             .find(|text| columns(text) <= rows[2].width as usize)
             .unwrap_or_else(|| fit_columns(&quality[0], rows[2].width as usize));
-        frame.render_widget(Paragraph::new(text).style(dim), rows[2]);
+        let playing_source = (app.source != crate::config::Source::Off)
+            .then(|| crate::source::playing(&app.queue_details))
+            .flatten();
+        let line = if let Some(playing) = &playing_source {
+            let src_name = crate::source::name(playing);
+            let colour = crate::source::domain_colour(playing).unwrap_or(palette.secondary);
+            if let Some(rest) = text.strip_prefix(&src_name) {
+                Line::from(vec![
+                    Span::styled(src_name, Style::default().fg(colour)),
+                    Span::styled(rest.to_owned(), dim),
+                ])
+            } else {
+                Line::styled(text, dim)
+            }
+        } else {
+            Line::styled(text, dim)
+        };
+        frame.render_widget(Paragraph::new(line), rows[2]);
     }
     if strip > 0 {
         let reason = spectrum(app, rows[3].width);
@@ -2722,27 +2739,36 @@ fn track_items<'a>(
                     palette.secondary
                 }),
             ));
-            let artist = if app.source == crate::config::Source::Column && !sources.is_empty() {
+            let second = if app.source == crate::config::Source::Column && !sources.is_empty() {
                 let label = crate::source::label(sources);
+                let colour = crate::source::colour(sources).unwrap_or(palette.secondary);
+                let indent = " ".repeat(position.len());
                 if track.artist.is_empty() {
-                    label
+                    Line::from(vec![
+                        Span::raw(indent),
+                        Span::styled(truncate(&label, title_width), Style::default().fg(colour)),
+                    ])
                 } else {
-                    format!("{} · {label}", track.artist)
+                    let prefix = format!("{} · ", track.artist);
+                    let fit_prefix = truncate(&prefix, title_width);
+                    let rem = title_width.saturating_sub(columns(&fit_prefix));
+                    Line::from(vec![
+                        Span::raw(indent),
+                        Span::styled(fit_prefix, Style::default().fg(palette.secondary)),
+                        Span::styled(truncate(&label, rem), Style::default().fg(colour)),
+                    ])
                 }
             } else {
-                track.artist.clone()
-            };
-            ListItem::new(vec![
-                Line::from(top),
                 Line::styled(
                     format!(
                         "{}{}",
                         " ".repeat(position.len()),
-                        truncate(&artist, title_width)
+                        truncate(&track.artist, title_width)
                     ),
                     Style::default().fg(palette.secondary),
-                ),
-            ])
+                )
+            };
+            ListItem::new(vec![Line::from(top), second])
         })
         .collect()
 }

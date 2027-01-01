@@ -2027,23 +2027,30 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             if m.favorite { " ♥" } else { "" },
             if m.available { "" } else { " [unavailable]" }
         )));
-        let detail = if app.source == crate::config::Source::Column && !m.sources.is_empty() {
+        let second = if app.source == crate::config::Source::Column && !m.sources.is_empty() {
             let label = crate::source::label(&m.sources);
+            let colour = crate::source::colour(&m.sources).unwrap_or(palette.secondary);
             if m.detail.is_empty() {
-                label
+                Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(label, Style::default().fg(colour)),
+                ])
             } else {
-                format!("{} · {label}", m.detail)
+                Line::from(vec![
+                    Span::styled(
+                        format!("  {} · ", m.detail),
+                        Style::default().fg(palette.secondary),
+                    ),
+                    Span::styled(label, Style::default().fg(colour)),
+                ])
             }
         } else {
-            m.detail.clone()
-        };
-        ListItem::new(vec![
-            Line::from(first),
             Line::styled(
-                format!("  {detail}"),
+                format!("  {}", m.detail),
                 Style::default().fg(palette.secondary),
-            ),
-        ])
+            )
+        };
+        ListItem::new(vec![Line::from(first), second])
     });
     let len = among.len();
     let selected = among
