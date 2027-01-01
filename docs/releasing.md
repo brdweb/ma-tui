@@ -1,7 +1,7 @@
 # Releases
 
 Releases require explicit user authorization. The latest stable release is
-`v3.0.0`, targeting Music Assistant 2.11.1; the previous release is `v2.0.0`.
+`v3.1.0`, targeting Music Assistant 2.11.1; the previous release is `v3.0.0`.
 `v0.9.0` was the first as ma-tui. `v0.1.0-beta.2` was
 published as local-matui before the rename, and `v0.1.0-beta.1` under that same
 former name and withdrawn the same day; its tag and assets were deleted rather
@@ -118,6 +118,17 @@ all 402 external registry packages from the v1.1.0 lockfile fixed the build.
 [PR #191](https://github.com/outcrop-labs/omapak/pull/191) then passed its real
 Flatpak build and received an “accept” recommendation. This is why vendor
 regeneration and upstream build/report verification are mandatory release steps.
+
+## 3.1.0 preparation (2027-01-01)
+
+3.1.0 rebuilds the default layout to match `panes` with the large `Now Playing`
+player and borderless `MA-TUI` badge on top, adds a composable custom layout
+editor (`?` → Customize layout…), colors full provider source names across 122
+built-in and community-catalog providers, groups search results into per-kind
+panels, adds optional modal pop-ups (including Clear queue confirmation), adds
+customizable `[keys]` with an interactive F2 Shortcuts tab, adds a daily GitHub
+release check, fixes Music Assistant 2.11 transparent PNG artwork decoding via
+`fmt=jpeg`, and updates `zbus` to `6.12.0` (`RUSTSEC-2026-0752`).
 
 ## 3.0.0 publication (2026-12-31)
 
