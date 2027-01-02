@@ -239,3 +239,101 @@ async fn a_rejected_token_does_not_report_the_stream_online() {
     events.shutdown().await;
     server.abort();
 }
+
+/// Answer the `auth` command on a fixture socket, as the server does.
+async fn authenticate(
+    socket: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+) -> bool {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let Some(Ok(Message::Text(request))) = socket.next().await else {
+        return false;
+    };
+    let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+    let id = request["message_id"].as_str().unwrap().to_owned();
+    socket
+        .send(Message::text(
+            json!({"message_id": id, "result": {"authenticated": true}}).to_string(),
+        ))
+        .await
+        .is_ok()
+}
+
+/// A suspend, or a network that goes away without a reset, leaves a socket
+/// that says nothing. The server pings every 25 seconds, so silence means the
+/// connection is gone: the stream must say so and connect again, rather than
+/// leave the interface on the slow poll it keeps for a live stream.
+#[tokio::test]
+async fn a_stream_that_goes_silent_is_reported_offline_and_reconnected() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            if authenticate(&mut socket).await {
+                // Never another word, and never closed: nothing tells the
+                // client that this connection is of no use any more.
+                held.push(socket);
+            }
+        }
+    });
+
+    let (events, mut stream) = Events::start_within(
+        &format!("http://{address}"),
+        "fixture-token",
+        std::time::Duration::from_millis(200),
+    )
+    .unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), stream.recv())
+            .await
+            .expect("a silent stream must be given up and connected again")
+            .unwrap();
+        seen.push(event);
+    }
+    assert_eq!(seen, vec![Event::Online, Event::Offline, Event::Online]);
+    events.shutdown().await;
+    server.abort();
+}
+
+/// An idle server still pings, and that is all a quiet evening sends. Pings
+/// alone must keep the stream.
+#[tokio::test]
+async fn pings_alone_keep_the_stream_online() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        assert!(authenticate(&mut socket).await);
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                return;
+            }
+        }
+    });
+
+    let (events, mut stream) = Events::start_within(
+        &format!("http://{address}"),
+        "fixture-token",
+        std::time::Duration::from_millis(400),
+    )
+    .unwrap();
+    let online = tokio::time::timeout(std::time::Duration::from_secs(5), stream.recv())
+        .await
+        .expect("the stream must connect");
+    assert_eq!(online, Some(Event::Online));
+    // Several times the limit, with nothing but pings on the wire.
+    let next = tokio::time::timeout(std::time::Duration::from_millis(1500), stream.recv()).await;
+    assert!(next.is_err(), "pings keep the stream: got {next:?}");
+    events.shutdown().await;
+    server.abort();
+}

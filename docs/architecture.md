@@ -256,6 +256,14 @@ failures back off rather than reconnecting in a loop and never report the stream
 as online. Stream failures are not surfaced as errors: they carry peer input,
 and polling covers the outage.
 
+The thirty-second poll covers a dead socket but does not replace it. A
+connection lost to a suspend, or to a network that went away without a reset,
+never ends by itself, and the client writes nothing that would provoke a reset.
+The server pings every 25 seconds (`WebSocketResponse(heartbeat=25)` in
+`websocket_client.py` at tags 2.10.16 and 2.11.1), so a socket that has been
+silent for 60 seconds is dropped and reported offline, and the stream connects
+again (2027-01-02).
+
 Sources: `controllers/webserver/websocket_client.py` and
 `controllers/player_queues/controller.py` at server tag 2.10.2, and the official
 client's `connect()` ordering in `music_assistant_client/client.py`.
