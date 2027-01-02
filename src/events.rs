@@ -16,6 +16,11 @@
 //! is treated as "this went stale", and the existing HTTP reads remain the
 //! single place that parses a player or a queue. Peer input never reaches an
 //! error message.
+//!
+//! The server pings the socket every 25 seconds (`WebSocketResponse(heartbeat=25)`
+//! in `websocket_client.py`, server tags 2.10.16 and 2.11.1). A connection lost
+//! to a suspend, or to a network that went away without a reset, says nothing
+//! at all, so silence for longer than `SILENCE` ends the session.
 
 use anyhow::{anyhow, bail, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -55,10 +60,23 @@ pub struct Events {
     task: JoinHandle<()>,
 }
 
+/// How long the stream may say nothing before it counts as gone: two of the
+/// server's pings and some slack.
+const SILENCE: Duration = Duration::from_secs(60);
+
 impl Events {
     /// Spawn the stream. Connecting happens in the background and retries, so a
     /// server that is not reachable yet never blocks starting the interface.
     pub fn start(server: &str, token: &str) -> Result<(Self, mpsc::Receiver<Event>)> {
+        Self::start_within(server, token, SILENCE)
+    }
+
+    /// `start`, with how long the stream may be silent before it is given up.
+    pub(crate) fn start_within(
+        server: &str,
+        token: &str,
+        silence: Duration,
+    ) -> Result<(Self, mpsc::Receiver<Event>)> {
         let url = events_url(server)?;
         let token = token.to_owned();
         let (tx, updates) = mpsc::channel(64);
@@ -69,7 +87,7 @@ impl Events {
                 // stream, so that is also when the interface has to be told the
                 // stream has gone. A failure reason is deliberately dropped: it
                 // can carry peer input, and polling covers the outage regardless.
-                if session(&url, &token, &tx).await.is_ok() {
+                if session(&url, &token, &tx, silence).await.is_ok() {
                     if tx.send(Event::Offline).await.is_err() {
                         return;
                     }
@@ -89,8 +107,14 @@ impl Events {
     }
 }
 
-/// One connection: authenticate, then forward events until it ends.
-async fn session(url: &url::Url, token: &str, tx: &mpsc::Sender<Event>) -> Result<()> {
+/// One connection: authenticate, then forward events until it ends or has been
+/// silent for `silence`.
+async fn session(
+    url: &url::Url,
+    token: &str,
+    tx: &mpsc::Sender<Event>,
+    silence: Duration,
+) -> Result<()> {
     let mut socket = tokio::time::timeout(Duration::from_secs(10), async {
         let (mut socket, _) = tokio_tungstenite::connect_async_with_config(
             url.as_str(),
@@ -146,7 +170,9 @@ async fn session(url: &url::Url, token: &str, tx: &mpsc::Sender<Event>) -> Resul
     }
     // Past this point the stream was live, so every way out is a plain end of
     // stream rather than a failure: the caller uses Ok to mean "was connected".
-    while let Some(message) = socket.next().await {
+    // Anything the server sends counts, a ping included. A socket that has
+    // nothing to say for this long is one that died without saying so.
+    while let Ok(Some(message)) = tokio::time::timeout(silence, socket.next()).await {
         match message {
             Ok(WsMessage::Text(text)) => {
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
